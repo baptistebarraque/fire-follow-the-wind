@@ -1,0 +1,9 @@
+torch
+numpy
+escnn
+tfrecord
+pyyaml
+scikit-learn
+matplotlib
+tqdm
+pytest
