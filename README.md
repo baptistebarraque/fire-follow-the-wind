@@ -23,15 +23,6 @@ source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-**Note on `escnn`**: its dependency `lie_learn` ships no prebuilt wheel and often fails to install from PyPI. If `pip install escnn` fails, install `lie_learn` from GitHub first:
-
-```bash
-pip install git+https://github.com/AMLab-Amsterdam/lie_learn
-pip install escnn
-```
-
-On Windows this build requires the Visual Studio C++ Build Tools. The easiest option is to run the equivariant models on Linux (Colab, Kaggle or a cluster).
-
 ## Repository layout
 
 ```

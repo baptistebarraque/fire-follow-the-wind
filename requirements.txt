@@ -1,6 +1,5 @@
 torch
 numpy
-escnn
 tfrecord
 pyyaml
 scikit-learn

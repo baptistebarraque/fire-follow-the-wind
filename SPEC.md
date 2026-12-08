@@ -88,13 +88,17 @@ Contrainte imposée par l'architecture, pour tout g du groupe D4 :
 
 $$f\big(\rho_{\text{in}}(g)\,x\big) = \rho_{\text{out}}(g)\,f(x) \qquad \forall g \in D_4$$
 
-* Bibliothèque : `escnn` (convolutions *steerable*, Weiler & Cesa 2019). Groupe `flipRot2dOnR2(N=4)`.
-* Types d'entrée : 10 champs **scalaires** (représentation triviale) + 1 champ **vectoriel** (u, v) (représentation standard, irrep de fréquence 1).
-* Couches cachées : représentation régulière, avec moins de canaux qu'un U-Net classique pour garder un nombre de paramètres comparable.
-* Sortie : 1 champ scalaire (logit du feu).
-* Sous-échantillonnage et sur-échantillonnage compatibles avec la symétrie (`PointwiseAvgPoolAntialiased`, `R2Upsampling`).
+* **Implémentation maison en PyTorch pur** (pas de bibliothèque externe type `escnn`), sur le principe des G-CNN (Cohen & Welling 2016) pour le groupe D4 (rotations de 90° et miroirs, 8 éléments). Objectif : maîtriser toute la structure et n'avoir aucune dépendance difficile à installer.
+* Types d'entrée : 10 champs **scalaires** (représentation triviale) + 1 champ **vectoriel** (u, v) (représentation standard : rotation et miroir agissent sur (u, v) par une matrice 2×2).
+* **Couche d'entrée (lifting) :** un seul filtre appris W ; pour chacun des 8 éléments g, on convolue avec le filtre transformé g·W (`rot90` / `flip` spatiaux, et en plus mélange des deux canaux du vent par la matrice 2×2 de g). La sortie a 8 sous-canaux par canal, un par élément du groupe (représentation régulière).
+* **Couches cachées (convolutions de groupe) :** même principe ; transformer le filtre revient à le tourner ou le retourner spatialement **et** à permuter ses 8 sous-canaux selon la table de multiplication de D4. Moins de canaux qu'un U-Net classique (chaque canal compte 8 fois) pour garder un nombre de paramètres comparable.
+* Non-linéarités ponctuelles (ReLU) : équivariantes telles quelles. Normalisation : statistiques partagées sur les 8 sous-canaux d'un même canal.
+* Sous-échantillonnage et sur-échantillonnage : pooling 2×2 et suréchantillonnage ×2 sont **exactement** équivariants sur une grille de taille paire (64 → 32 → 16 → 8), de même que les convolutions à noyau impair avec padding « same ». Pas besoin d'antialiasing pour D4.
+* Sortie : 1 champ scalaire (logit du feu), obtenu par moyenne sur les 8 sous-canaux. Pour le module B, un champ vectoriel w s'obtient par w = Σ_g ρ(g)·e₁·f_g, équivariant par construction.
+* Les conventions (sens de rotation, action sur (u, v)) sont fixées une fois dans un module commun et **vérifiées par le test d'équivariance** f(g·x) ≈ g·f(x) sur les 8 éléments, pas supposées.
 * Point théorique à discuter : la pente n'est pas une entrée. Le gradient du relief calculé par le réseau est automatiquement équivariant.
-* Après l'entraînement, `model.export()` convertit le modèle en `torch.nn` standard pour une inférence rapide.
+* Le modèle est un `torch.nn.Module` standard : aucune étape d'export n'est nécessaire pour l'inférence.
+* Baseline complémentaire possible : symétrisation d'un U-Net quelconque, f_sym(x) = 1/8 · Σ_g g⁻¹·f(g·x) (exactement équivariant, mais 8 fois plus coûteux et sans partage de poids).
 
 ### 4.2 Contribution B : front de feu différentiable (Huygens)
 
@@ -170,7 +174,7 @@ fire-follows-the-wind/
 │   ├── synthetic.py        # générateur d'automate cellulaire avec R* connu
 │   ├── models/
 │   │   ├── unet.py
-│   │   ├── equi_unet.py    # escnn, D4
+│   │   ├── equi_unet.py    # G-CNN D4 implémenté en PyTorch pur
 │   │   └── huygens.py      # module de propagation différentiable
 │   ├── losses.py
 │   ├── metrics.py          # AUC-PR, F1, IoU masqués ; métriques sur pixels qui changent
@@ -193,7 +197,7 @@ fire-follows-the-wind/
 
 ```bash
 # 1. Installation
-pip install -r requirements.txt   # torch, escnn, numpy, tfrecord (lecture sans TensorFlow), pyyaml, scikit-learn, matplotlib
+pip install -r requirements.txt   # torch, numpy, tfrecord (lecture sans TensorFlow), pyyaml, scikit-learn, matplotlib
 
 # 2. Vérification rapide du pipeline (2 batchs, CPU)
 python src/train.py --config configs/equi_huygens.yaml --dry-run
@@ -251,7 +255,8 @@ python src/train.py --ablation configs/ablation.yaml
 | La persistance est difficile à battre | métriques sur les pixels qui changent d'état |
 | Module B instable, gradients qui s'éteignent après K pas | K petit, produit en espace log, initialisation de R faible |
 | Les feux s'éteignent aussi (B ne fait que grandir) | terme d'extinction appris en option |
-| `escnn` lent | D4 seulement, peu de canaux, GPU HubIA ou Kaggle |
+| Version équivariante lente (8 sous-canaux par canal) | D4 seulement, peu de canaux, GPU HubIA ou Kaggle |
+| Bug de convention dans l'implémentation maison de l'équivariance | test d'équivariance sur les 8 éléments de D4, dès la première couche |
 | Convention ou signe du vent faux | test unitaire + contrôle visuel avec flèches (§3.2) |
 | Normalisation par composante qui casse l'équivariance | une seule échelle pour (u, v) |
 | Nouveauté non garantie | recherche bibliographique semaine 1 ; sinon, mettre en avant B et l'étude en régime de peu de données |
@@ -261,7 +266,8 @@ python src/train.py --ablation configs/ablation.yaml
 ## 11. Références clés
 
 * Huot et al. (2022). *Next Day Wildfire Spread: A Machine Learning Dataset to Predict Wildfire Spreading From Remote-Sensing Data.* IEEE TGRS. https://arxiv.org/abs/2112.02447
-* Weiler & Cesa (2019). *General E(2)-Equivariant Steerable CNNs.* NeurIPS. Bibliothèque `escnn`.
+* Cohen & Welling (2016). *Group Equivariant Convolutional Networks.* ICML. Principe des G-CNN utilisé pour notre implémentation.
+* Weiler & Cesa (2019). *General E(2)-Equivariant Steerable CNNs.* NeurIPS. Cadre général (bibliothèque `escnn`, non utilisée).
 * Rothermel (1972). *A Mathematical Model for Predicting Fire Spread in Wildland Fuels.* USDA Forest Service.
 * Gerard et al. (2023). *WildfireSpreadTS: A dataset of multi-modal time series for wildfire spread prediction.* NeurIPS Datasets & Benchmarks.
 * Bolt et al. (2023). *A Neural Emulator for Uncertainty Estimation of Fire Propagation.* https://arxiv.org/abs/2305.06139
