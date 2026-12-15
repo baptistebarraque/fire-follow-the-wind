@@ -51,19 +51,16 @@ def main() -> None:
     torch.manual_seed(42)
     device = torch.device("cpu")
 
-    train_ds = SyntheticFireDataset(num_samples=48, grid_size=64, use_extinction=True, seed=42)
-    val_ds = SyntheticFireDataset(num_samples=24, grid_size=64, use_extinction=True, seed=123)
+    train_ds = SyntheticFireDataset(num_samples=128, grid_size=64, use_extinction=True, seed=42)
+    val_ds = SyntheticFireDataset(num_samples=32, grid_size=64, use_extinction=True, seed=123)
 
-    train_loader = DataLoader(train_ds, batch_size=8, shuffle=True)
+    train_loader = DataLoader(train_ds, batch_size=16, shuffle=True)
 
     net = TinyPhysicsCNN(in_channels=5, hidden=24).to(device)
     prop = HuygensPropagation(num_steps=8, dt=1.0, kappa=1.0).to(device)
     opt = torch.optim.Adam(net.parameters(), lr=1e-2)
 
-    # Positive class weight for imbalanced fire masks
-    pos_weight = torch.tensor([5.0], device=device)
-
-    for epoch in range(1, 16):
+    for epoch in range(1, 26):
         net.train()
         total_loss = 0.0
         for batch in train_loader:
@@ -79,14 +76,14 @@ def main() -> None:
             logits = prop(prev_fire, R, w, e=e, return_logits=True)
 
             loss_map = F.binary_cross_entropy_with_logits(
-                logits[:, 0], target, pos_weight=pos_weight, reduction="none"
+                logits[:, 0], target, reduction="none"
             )
             loss = loss_map[mask].mean()
             loss.backward()
             opt.step()
             total_loss += float(loss.item())
 
-        if epoch in (1, 5, 10, 15):
+        if epoch in (1, 10, 20, 25):
             print(f"Epoch {epoch:2d} | Train BCE: {total_loss / len(train_loader):.4f}")
 
     # Validation evaluation
@@ -96,6 +93,8 @@ def main() -> None:
         t_val = val_ds.target.to(device)
         m_val = val_ds.mask.to(device)
         r_star = val_ds.R_star.to(device)
+        w_star = val_ds.w_star.to(device)
+        e_star = val_ds.e_star.to(device)
 
         env_val = x_val[:, :5]
         prev_val = x_val[:, 5:6]
@@ -103,12 +102,20 @@ def main() -> None:
         logits_val = prop(prev_val, R_hat, w_hat, e=e_hat, return_logits=True)
 
         metrics = compute_metrics(logits_val[:, 0], t_val, mask=m_val, prev_fire=prev_val[:, 0])
-        r_corr = pearson_corr(R_hat, r_star)
+        active = (prev_val[:, 0] > 0.5) | (t_val > 0.5)
+        r_corr_active = pearson_corr(R_hat[:, 0][active], r_star[:, 0][active])
+        w_corr_active = pearson_corr(
+            w_hat[active.unsqueeze(1).expand_as(w_hat)],
+            w_star[active.unsqueeze(1).expand_as(w_star)],
+        )
+        e_corr_active = pearson_corr(e_hat[:, 0][active], e_star[:, 0][active])
 
     print("\n--- Validation Results ---")
     for k, v in metrics.items():
-        print(f"  {k:16s}: {v:.4f}")
-    print(f"  {'R / R* Pearson r':16s}: {r_corr:.4f}")
+        print(f"  {k:18s}: {v:.4f}")
+    print(f"  {'R / R* (active)':18s}: {r_corr_active:.4f}")
+    print(f"  {'w / w* (active)':18s}: {w_corr_active:.4f}")
+    print(f"  {'e / e* (active)':18s}: {e_corr_active:.4f}")
 
 
 if __name__ == "__main__":
