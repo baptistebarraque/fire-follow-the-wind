@@ -9,7 +9,9 @@ Output, in ``--out`` (format of INIT_REPO §2.2, stored as memory-mappable ``.np
 
 * ``{split}_x.npy``: float32 (N, 12, 64, 64), ``CHANNELS`` order, **not normalized**. The
   wind is already converted to (u, v) in m/s (SPEC §3.2), the -1 of ``PrevFireMask`` are
-  kept.
+  kept. Two defects of the raw data are repaired, with the mean of the valid pixels of the
+  patch: GRIDMET no-data pixels (``fill_gridmet_gaps``) and invalid wind directions
+  (``src.wind.clean_patch_wind``).
 * ``{split}_y.npy``: int8 (N, 64, 64), raw ``FireMask`` in {-1, 0, 1} (-1 = unknown).
 * ``norm_stats.json``: statistics computed on the **train split only** (see
   ``compute_norm_stats``), applied on the fly by ``src/dataset.py``.
@@ -39,6 +41,7 @@ from tqdm import tqdm  # noqa: E402
 
 from src.constants import (  # noqa: E402
     CHANNELS,
+    NORM_STATS_FILE,
     PREV_FIRE_IDX,
     RAW_KEYS,
     TARGET_KEY,
@@ -52,8 +55,9 @@ from src.wind import clean_patch_wind  # noqa: E402
 SPLITS = {"train": "train", "eval": "val", "test": "test"}
 # Clipping bounds of scalar channels: percentiles of the training data (as Huot et al.).
 CLIP_PERCENTILES = (0.1, 99.9)
-NORM_STATS_FILE = "norm_stats.json"
 _FIRE_VALUES = (-1.0, 0.0, 1.0)
+# Scalar GRIDMET channels (daily, 4 km), filled on GRIDMET no-data pixels.
+GRIDMET_SCALARS = ("tmmn", "tmmx", "sph", "pr", "pdsi", "erc")
 
 
 def find_tfrecords(raw_dir: str | Path) -> dict[str, list[Path]]:
@@ -90,16 +94,49 @@ def _check_fire_mask(a: np.ndarray, name: str) -> None:
         raise ValueError(f"{name} has values outside {{-1, 0, 1}}: {bad}")
 
 
-def record_to_arrays(rec: dict[str, np.ndarray]) -> tuple[np.ndarray, np.ndarray, int]:
+def fill_gridmet_gaps(fields: dict[str, np.ndarray]) -> int:
+    """Fill the GRIDMET no-data pixels of one patch, in place; returns their number.
+
+    Outside the GRIDMET domain (bands along the patch border, up to about 30 % of a patch),
+    every GRIDMET field is exactly 0: ``th``, ``vs``, ``tmmn``, ``tmmx``, ``sph``, ``pr``,
+    ``erc`` and almost always ``pdsi``. A temperature of 0 K is impossible, so a pixel is
+    **missing** if ``tmmn == tmmx == 0``. On missing pixels:
+
+    * each channel of ``GRIDMET_SCALARS`` equal to 0 takes the mean of the non-missing
+      pixels of the patch (daily 4 km fields are smooth over a 64 km patch);
+    * ``th`` is set to NaN, so that ``clean_patch_wind`` replaces the wind by the patch
+      mean vector.
+
+    A patch with no non-missing pixel is left unchanged.
+    """
+    missing = (fields["tmmn"] == 0) & (fields["tmmx"] == 0)
+    n_missing = int(missing.sum())
+    if n_missing == 0 or n_missing == missing.size:
+        return 0
+    ok = ~missing
+    for key in GRIDMET_SCALARS:
+        a = fields[key].copy()
+        fill = missing & (a == 0)
+        a[fill] = a[ok].mean(dtype=np.float64)
+        fields[key] = a
+    th = fields["th"].copy()
+    th[missing] = np.nan
+    fields["th"] = th
+    return n_missing
+
+
+def record_to_arrays(rec: dict[str, np.ndarray]) -> tuple[np.ndarray, np.ndarray, dict[str, int]]:
     """Convert one raw record into model arrays (no normalization).
 
-    The wind (``th``, ``vs``) is converted to (u, v) with ``clean_patch_wind``, which
-    repairs invalid direction pixels.
+    GRIDMET no-data pixels are filled with ``fill_gridmet_gaps``, then the wind (``th``,
+    ``vs``) is converted to (u, v) with ``clean_patch_wind``, which also repairs the
+    invalid direction pixels (interpolation artifacts).
 
     Returns:
-        ``(x, y, n_repaired)``: ``x`` float32 (12, 64, 64) in ``CHANNELS`` order with the
-        -1 of ``PrevFireMask`` kept; ``y`` int8 (64, 64), raw ``FireMask`` in {-1, 0, 1};
-        number of repaired wind pixels.
+        ``(x, y, counts)``: ``x`` float32 (12, 64, 64) in ``CHANNELS`` order with the -1
+        of ``PrevFireMask`` kept; ``y`` int8 (64, 64), raw ``FireMask`` in {-1, 0, 1};
+        ``counts = {"gridmet_missing": n, "wind_repaired": m}`` (``m`` excludes the
+        missing pixels).
     """
     fields = {}
     for key in RAW_KEYS:
@@ -110,10 +147,11 @@ def record_to_arrays(rec: dict[str, np.ndarray]) -> tuple[np.ndarray, np.ndarray
     _check_fire_mask(fields["PrevFireMask"], "PrevFireMask")
     _check_fire_mask(fields[TARGET_KEY], TARGET_KEY)
 
-    fields["u"], fields["v"], n_repaired = clean_patch_wind(fields["th"], fields["vs"])
+    n_missing = fill_gridmet_gaps(fields)
+    fields["u"], fields["v"], n_invalid = clean_patch_wind(fields["th"], fields["vs"])
     x = np.stack([fields[c] for c in CHANNELS]).astype(np.float32, copy=False)
     y = fields[TARGET_KEY].astype(np.int8)
-    return x, y, n_repaired
+    return x, y, {"gridmet_missing": n_missing, "wind_repaired": n_invalid - n_missing}
 
 
 def write_split(
@@ -125,7 +163,7 @@ def write_split(
     renamed at the end: an interrupted run never leaves a truncated file behind.
 
     Returns:
-        ``{"n_samples": N, "wind_repaired_pixels": n}``.
+        ``{"n_samples": N, "gridmet_missing_pixels": n, "wind_repaired_pixels": m}``.
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -141,14 +179,15 @@ def write_split(
     xs = open_memmap(tmp["x"], mode="w+", dtype=np.float32, shape=(n, len(CHANNELS), H, W))
     ys = open_memmap(tmp["y"], mode="w+", dtype=np.int8, shape=(n, H, W))
 
-    i, repaired = 0, 0
+    i, missing, repaired = 0, 0, 0
     with tqdm(total=n, desc=split, unit="sample") as bar:
         for path in files:
             for rec in iter_records(path):
                 if i >= n:
                     break
-                xs[i], ys[i], n_rep = record_to_arrays(rec)
-                repaired += n_rep
+                xs[i], ys[i], counts = record_to_arrays(rec)
+                missing += counts["gridmet_missing"]
+                repaired += counts["wind_repaired"]
                 i += 1
                 bar.update()
             if i >= n:
@@ -158,7 +197,7 @@ def write_split(
     del xs, ys  # close the memory maps before renaming (required on Windows)
     for k in ("x", "y"):
         os.replace(tmp[k], paths[k])
-    return {"n_samples": n, "wind_repaired_pixels": repaired}
+    return {"n_samples": n, "gridmet_missing_pixels": missing, "wind_repaired_pixels": repaired}
 
 
 def _mean_std(a: np.ndarray, chunk: int = 1 << 22) -> tuple[float, float]:
@@ -232,8 +271,8 @@ def prepare(raw_dir: str | Path, out_dir: str | Path, max_per_split: int | None 
     x_train = np.load(out_dir / "train_x.npy", mmap_mode="r")
     stats = compute_norm_stats(x_train)
     del x_train
-    stats["n_samples"] = {s: v["n_samples"] for s, v in info.items()}
-    stats["wind_repaired_pixels"] = {s: v["wind_repaired_pixels"] for s, v in info.items()}
+    for key in ("n_samples", "gridmet_missing_pixels", "wind_repaired_pixels"):
+        stats[key] = {split: v[key] for split, v in info.items()}
     with open(out_dir / NORM_STATS_FILE, "w", encoding="utf-8") as f:
         json.dump(stats, f, indent=2)
     return stats
@@ -252,7 +291,8 @@ def main(argv: list[str] | None = None) -> None:
     for split, n in stats["n_samples"].items():
         size = sum((args.out / f"{split}_{k}.npy").stat().st_size for k in ("x", "y"))
         print(f"  {split:5s}: {n:6d} samples, {size / 2**30:.2f} GiB, "
-              f"{stats['wind_repaired_pixels'][split]} repaired wind pixels")
+              f"{stats['gridmet_missing_pixels'][split]} GRIDMET no-data pixels filled, "
+              f"{stats['wind_repaired_pixels'][split]} invalid wind pixels repaired")
     print(f"  wind_scale {stats['wind_scale']:.3f} m/s, wind_max {stats['wind_max']:.3f} m/s")
 
 

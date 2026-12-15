@@ -24,3 +24,6 @@ RAW_KEYS = [
 ]
 
 H = W = 64
+
+# Normalization statistics written by src/prepare_data.py next to the processed arrays.
+NORM_STATS_FILE = "norm_stats.json"

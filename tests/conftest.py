@@ -17,6 +17,9 @@ from src.prepare_data import prepare
 FAKE_FILES = [("train", 0, 12), ("train", 1, 8), ("eval", 0, 5), ("test", 0, 4)]
 # Number of invalid wind directions injected in the first train record.
 N_BAD_WIND = 100
+# GRIDMET no-data band (all GRIDMET fields = 0) in the second train record: first rows.
+N_GAP_ROWS = 6
+GRIDMET_KEYS = ("th", "vs", "tmmn", "tmmx", "sph", "pr", "pdsi", "erc")
 # Offset added to the scalar channels of the eval split: it must not leak into the stats.
 EVAL_OFFSET = 1000.0
 
@@ -49,7 +52,9 @@ def _fire_masks(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
     return prev, nxt
 
 
-def fake_record(rng: np.random.Generator, offset: float = 0.0, n_bad_wind: int = 0) -> dict:
+def fake_record(
+    rng: np.random.Generator, offset: float = 0.0, n_bad_wind: int = 0, gap_rows: int = 0
+) -> dict:
     """One raw record ``{key: float32 array (4096,)}`` with plausible value ranges."""
     rec = {}
     for key, (mean, std) in _SCALARS.items():
@@ -58,6 +63,8 @@ def fake_record(rng: np.random.Generator, offset: float = 0.0, n_bad_wind: int =
     rec["th"] = (base + rng.normal(0.0, 5.0, size=H * W)) % 360.0
     rec["vs"] = np.abs(rng.uniform(1.0, 8.0) + rng.normal(0.0, 0.3, size=H * W))
     rec["th"][:n_bad_wind] = -465921.5
+    for key in GRIDMET_KEYS:
+        rec[key][: gap_rows * W] = 0.0
     prev, nxt = _fire_masks(rng)
     rec["PrevFireMask"], rec["FireMask"] = prev.reshape(-1), nxt.reshape(-1)
     return {k: np.asarray(v, dtype=np.float32) for k, v in rec.items()}
@@ -83,11 +90,12 @@ def fake_ndws(tmp_path_factory) -> FakeNDWS:
         name = f"next_day_wildfire_spread_{ndws_split}_{idx:02d}.tfrecord"
         writer = TFRecordWriter(str(raw_dir / name))
         for i in range(n):
-            first = ndws_split == "train" and idx == 0 and i == 0
+            first_file = ndws_split == "train" and idx == 0
             rec = fake_record(
                 rng,
                 offset=EVAL_OFFSET if ndws_split == "eval" else 0.0,
-                n_bad_wind=N_BAD_WIND if first else 0,
+                n_bad_wind=N_BAD_WIND if first_file and i == 0 else 0,
+                gap_rows=N_GAP_ROWS if first_file and i == 1 else 0,
             )
             assert set(rec) == set(RAW_KEYS)
             writer.write({k: (v.tolist(), "float") for k, v in rec.items()})

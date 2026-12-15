@@ -7,14 +7,18 @@ import pytest
 
 from src.constants import CHANNELS, PREV_FIRE_IDX, VECTOR_IDX, H, W
 from src.prepare_data import (
+    GRIDMET_SCALARS,
     NORM_STATS_FILE,
     compute_norm_stats,
+    fill_gridmet_gaps,
     find_tfrecords,
     main,
     record_to_arrays,
 )
 from src.wind import clean_patch_wind
-from tests.conftest import EVAL_OFFSET, N_BAD_WIND
+from tests.conftest import EVAL_OFFSET, N_BAD_WIND, N_GAP_ROWS
+
+GAP_RECORD = 1  # train record with a GRIDMET no-data band (see conftest)
 
 
 def _load(d, split):
@@ -43,7 +47,7 @@ def test_channels_in_order_and_raw_values(fake_ndws):
     x, y = _load(fake_ndws.processed_dir, "train")
     for i, rec in enumerate(fake_ndws.records["train"]):
         for c, name in enumerate(CHANNELS):
-            if c in VECTOR_IDX:
+            if c in VECTOR_IDX or (i == GAP_RECORD and name in GRIDMET_SCALARS):
                 continue
             np.testing.assert_array_equal(x[i, c], rec[name].reshape(H, W))
         np.testing.assert_array_equal(y[i], rec["FireMask"].reshape(H, W))
@@ -54,11 +58,13 @@ def test_wind_converted_before_normalization(fake_ndws):
     x, _ = _load(fake_ndws.processed_dir, "train")
     iu, iv = VECTOR_IDX
     for i, rec in enumerate(fake_ndws.records["train"]):
+        if i == GAP_RECORD:
+            continue
         u, v, _ = clean_patch_wind(rec["th"].reshape(H, W), rec["vs"].reshape(H, W))
         np.testing.assert_array_equal(x[i, iu], u)
         np.testing.assert_array_equal(x[i, iv], v)
-    speed = np.hypot(x[1:, iu], x[1:, iv])
-    raw = np.stack([r["vs"] for r in fake_ndws.records["train"][1:]]).reshape(speed.shape)
+    speed = np.hypot(x[2:, iu], x[2:, iv])
+    raw = np.stack([r["vs"] for r in fake_ndws.records["train"][2:]]).reshape(speed.shape)
     np.testing.assert_allclose(speed, raw, rtol=1e-5)
 
 
@@ -72,8 +78,47 @@ def test_minus_one_kept(fake_ndws):
 
 def test_wind_repair_counted(fake_ndws):
     assert fake_ndws.stats["wind_repaired_pixels"] == {"train": N_BAD_WIND, "val": 0, "test": 0}
+    n_gap = N_GAP_ROWS * W
+    assert fake_ndws.stats["gridmet_missing_pixels"] == {"train": n_gap, "val": 0, "test": 0}
     x, _ = _load(fake_ndws.processed_dir, "train")
     assert np.isfinite(x).all()
+
+
+def test_gridmet_gap_filled_with_patch_mean(fake_ndws):
+    x, _ = _load(fake_ndws.processed_dir, "train")
+    rec = {k: v.reshape(H, W) for k, v in fake_ndws.records["train"][GAP_RECORD].items()}
+    gap, rest = slice(0, N_GAP_ROWS), slice(N_GAP_ROWS, H)
+    for name in GRIDMET_SCALARS:
+        c = CHANNELS.index(name)
+        assert (rec[name][gap] == 0).all()
+        np.testing.assert_allclose(x[GAP_RECORD, c, gap], rec[name][rest].mean(), rtol=1e-5)
+        np.testing.assert_array_equal(x[GAP_RECORD, c, rest], rec[name][rest])
+    u, v, _ = clean_patch_wind(rec["th"][rest], rec["vs"][rest])
+    iu, iv = VECTOR_IDX
+    np.testing.assert_allclose(x[GAP_RECORD, iu, gap], u.mean(), rtol=1e-4, atol=1e-6)
+    np.testing.assert_allclose(x[GAP_RECORD, iv, gap], v.mean(), rtol=1e-4, atol=1e-6)
+    np.testing.assert_array_equal(x[GAP_RECORD, iu, rest], u)
+    # Non-GRIDMET channels are untouched.
+    c = CHANNELS.index("elevation")
+    np.testing.assert_array_equal(x[GAP_RECORD, c], rec["elevation"])
+
+
+def test_fill_gridmet_gaps_rules():
+    fields = {k: np.full((2, 3), 5.0, dtype=np.float32) for k in GRIDMET_SCALARS + ("th", "vs")}
+    for k in fields:
+        fields[k][0, 0] = 0.0
+    fields["pdsi"][0, 0] = -2.0  # non-zero on a missing pixel: kept
+    fields["pr"][1, 2] = 0.0  # zero on a valid pixel: legitimate (no rain), kept
+    assert fill_gridmet_gaps(fields) == 1
+    assert fields["tmmn"][0, 0] == 5.0
+    assert fields["pdsi"][0, 0] == -2.0
+    assert fields["pr"][1, 2] == 0.0
+    assert fields["pr"][0, 0] == np.float32(20.0 / 5)
+    assert np.isnan(fields["th"][0, 0]) and not np.isnan(fields["th"][1, 1])
+    # A patch without any valid GRIDMET pixel is left unchanged.
+    empty = {k: np.zeros((2, 2), dtype=np.float32) for k in GRIDMET_SCALARS + ("th", "vs")}
+    assert fill_gridmet_gaps(empty) == 0
+    assert not np.isnan(empty["th"]).any()
 
 
 def test_norm_stats_file_matches_train_only(fake_ndws):
