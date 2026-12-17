@@ -7,6 +7,7 @@ import pytest
 
 from src.constants import CHANNELS, PREV_FIRE_IDX, VECTOR_IDX, H, W
 from src.prepare_data import (
+    FLIP_ROWS,
     GRIDMET_SCALARS,
     NORM_STATS_FILE,
     compute_norm_stats,
@@ -16,7 +17,7 @@ from src.prepare_data import (
     record_to_arrays,
 )
 from src.wind import clean_patch_wind
-from tests.conftest import EVAL_OFFSET, N_BAD_WIND, N_GAP_ROWS
+from tests.conftest import EVAL_OFFSET, N_BAD_WIND, N_GAP_ROWS, to_grid
 
 GAP_RECORD = 1  # train record with a GRIDMET no-data band (see conftest)
 
@@ -49,8 +50,8 @@ def test_channels_in_order_and_raw_values(fake_ndws):
         for c, name in enumerate(CHANNELS):
             if c in VECTOR_IDX or (i == GAP_RECORD and name in GRIDMET_SCALARS):
                 continue
-            np.testing.assert_array_equal(x[i, c], rec[name].reshape(H, W))
-        np.testing.assert_array_equal(y[i], rec["FireMask"].reshape(H, W))
+            np.testing.assert_array_equal(x[i, c], to_grid(rec[name]))
+        np.testing.assert_array_equal(y[i], to_grid(rec["FireMask"]))
 
 
 def test_wind_converted_before_normalization(fake_ndws):
@@ -60,11 +61,11 @@ def test_wind_converted_before_normalization(fake_ndws):
     for i, rec in enumerate(fake_ndws.records["train"]):
         if i == GAP_RECORD:
             continue
-        u, v, _ = clean_patch_wind(rec["th"].reshape(H, W), rec["vs"].reshape(H, W))
+        u, v, _ = clean_patch_wind(to_grid(rec["th"]), to_grid(rec["vs"]))
         np.testing.assert_array_equal(x[i, iu], u)
         np.testing.assert_array_equal(x[i, iv], v)
     speed = np.hypot(x[2:, iu], x[2:, iv])
-    raw = np.stack([r["vs"] for r in fake_ndws.records["train"][2:]]).reshape(speed.shape)
+    raw = np.stack([to_grid(r["vs"]) for r in fake_ndws.records["train"][2:]])
     np.testing.assert_allclose(speed, raw, rtol=1e-5)
 
 
@@ -74,6 +75,22 @@ def test_minus_one_kept(fake_ndws):
     assert (y == -1).any()
     assert set(np.unique(x[:, PREV_FIRE_IDX])) <= {-1.0, 0.0, 1.0}
     assert set(np.unique(y)) <= {-1, 0, 1}
+
+
+def test_rows_flipped_wind_components_kept(fake_ndws):
+    """Raw row 0 (south) becomes the last row; (u, v) components are not changed."""
+    assert FLIP_ROWS
+    rec = dict(fake_ndws.records["train"][2])
+    x, y, _ = record_to_arrays(rec)
+    elev = rec["elevation"].reshape(H, W)
+    np.testing.assert_array_equal(x[CHANNELS.index("elevation"), -1], elev[0])
+    np.testing.assert_array_equal(x[CHANNELS.index("elevation"), 0], elev[-1])
+    np.testing.assert_array_equal(y[-1], rec["FireMask"].reshape(H, W)[0])
+    u, v, _ = clean_patch_wind(rec["th"].reshape(H, W), rec["vs"].reshape(H, W))
+    iu, iv = VECTOR_IDX
+    np.testing.assert_array_equal(x[iu], np.flipud(u))
+    np.testing.assert_array_equal(x[iv], np.flipud(v))
+    assert x.flags["C_CONTIGUOUS"] and y.flags["C_CONTIGUOUS"]
 
 
 def test_wind_repair_counted(fake_ndws):
@@ -86,8 +103,9 @@ def test_wind_repair_counted(fake_ndws):
 
 def test_gridmet_gap_filled_with_patch_mean(fake_ndws):
     x, _ = _load(fake_ndws.processed_dir, "train")
-    rec = {k: v.reshape(H, W) for k, v in fake_ndws.records["train"][GAP_RECORD].items()}
-    gap, rest = slice(0, N_GAP_ROWS), slice(N_GAP_ROWS, H)
+    rec = {k: to_grid(v) for k, v in fake_ndws.records["train"][GAP_RECORD].items()}
+    # The band holds the first raw rows (south edge): the last rows once flipped.
+    gap, rest = slice(H - N_GAP_ROWS, H), slice(0, H - N_GAP_ROWS)
     for name in GRIDMET_SCALARS:
         c = CHANNELS.index(name)
         assert (rec[name][gap] == 0).all()

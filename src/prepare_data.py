@@ -16,6 +16,10 @@ Output, in ``--out`` (format of INIT_REPO §2.2, stored as memory-mappable ``.np
 * ``norm_stats.json``: statistics computed on the **train split only** (see
   ``compute_norm_stats``), applied on the fly by ``src/dataset.py``.
 
+**Orientation.** The raw NDWS patches have row 0 at the **south** (see ``FLIP_ROWS``): rows
+are flipped so that the processed arrays have row 0 at the north, the convention of
+``src/d4.py`` and ``src/wind.py``. ``scripts/check_wind.py`` checks it on the output.
+
 ``split`` is ``train``, ``val`` (the NDWS ``eval`` files) or ``test``. A training split of
 about 15,000 samples weighs about 3 GB in float32: arrays are written sample by sample into
 a memory map, so memory use stays bounded; ``.npy`` (unlike ``.npz``) can be opened with
@@ -58,6 +62,13 @@ CLIP_PERCENTILES = (0.1, 99.9)
 _FIRE_VALUES = (-1.0, 0.0, 1.0)
 # Scalar GRIDMET channels (daily, 4 km), filled on GRIDMET no-data pixels.
 GRIDMET_SCALARS = ("tmmn", "tmmx", "sph", "pr", "pdsi", "erc")
+# The raw patches have row 0 at the south: flip rows to get row 0 = north. Evidence on the
+# raw training data (scripts/check_wind.py, src/orientation.py): NDVI is higher on the
+# slopes that face south if row 0 were north (71 % of the patches; vegetation is denser on
+# north-facing slopes in the western US), and at fixed elevation tmmx decreases towards
+# increasing rows (65 % of the patches; it should increase towards the south). The columns
+# are not flipped (row and column reversals are tested separately).
+FLIP_ROWS = True
 
 
 def find_tfrecords(raw_dir: str | Path) -> dict[str, list[Path]]:
@@ -132,6 +143,9 @@ def record_to_arrays(rec: dict[str, np.ndarray]) -> tuple[np.ndarray, np.ndarray
     ``vs``) is converted to (u, v) with ``clean_patch_wind``, which also repairs the
     invalid direction pixels (interpolation artifacts).
 
+    Rows are flipped if ``FLIP_ROWS`` (raw row 0 = south), so that row 0 is the north.
+    Only the pixel layout changes: (u, v) are geographic components (east, north).
+
     Returns:
         ``(x, y, counts)``: ``x`` float32 (12, 64, 64) in ``CHANNELS`` order with the -1
         of ``PrevFireMask`` kept; ``y`` int8 (64, 64), raw ``FireMask`` in {-1, 0, 1};
@@ -151,6 +165,9 @@ def record_to_arrays(rec: dict[str, np.ndarray]) -> tuple[np.ndarray, np.ndarray
     fields["u"], fields["v"], n_invalid = clean_patch_wind(fields["th"], fields["vs"])
     x = np.stack([fields[c] for c in CHANNELS]).astype(np.float32, copy=False)
     y = fields[TARGET_KEY].astype(np.int8)
+    if FLIP_ROWS:
+        x = np.ascontiguousarray(x[:, ::-1, :])
+        y = np.ascontiguousarray(y[::-1, :])
     return x, y, {"gridmet_missing": n_missing, "wind_repaired": n_invalid - n_missing}
 
 

@@ -36,6 +36,12 @@ _SCALARS = {  # key: (mean, std)
 }
 
 
+def to_grid(a: np.ndarray) -> np.ndarray:
+    """Raw record field (4096,) -> processed layout (H, W): reshape, then flip the rows
+    (raw row 0 = south, processed row 0 = north; see ``prepare_data.FLIP_ROWS``)."""
+    return np.flipud(np.asarray(a).reshape(H, W))
+
+
 def _fire_masks(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
     """Previous and next fire masks with a burning square, its growth and unknown pixels."""
     prev = np.zeros((H, W), dtype=np.float32)
