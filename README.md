@@ -4,7 +4,7 @@
 
 Deep Learning course project (3A MDS, CentraleSupélec, 2026-2027).
 
-The goal is to predict the next-day fire mask from the current fire, terrain, vegetation and weather. We build two pieces of physical knowledge into the architecture:
+The goal is to predict the next-day fire mask from the current fire, terrain, vegetation and weather. We build two pieces of physical knowledge into the architecture :
 
 - equivariance to the dihedral group D4 (90° rotations and reflections), with wind treated as a vector field;
 - a differentiable fire-spread module based on Huygens' principle.
