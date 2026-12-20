@@ -7,7 +7,7 @@ physical fields R*, w*, and e* for correlation and ablation studies.
 
 from __future__ import annotations
 
-from typing import Dict, Optional, Tuple
+from typing import Dict, Tuple
 
 import torch
 from torch.utils.data import Dataset
@@ -74,7 +74,8 @@ class SyntheticFireDataset(Dataset):
             phase_x = float(torch.rand(1, generator=rng).item() * 3.14)
             phase_y = float(torch.rand(1, generator=rng).item() * 3.14)
             fuel = 0.5 + 0.35 * torch.sin(2.5 * xx + phase_x) * torch.cos(2.0 * yy + phase_y)
-            fuel = (fuel + 0.05 * torch.randn((grid_size, grid_size), generator=rng)).clamp(0.05, 1.0)
+            noise = 0.05 * torch.randn((grid_size, grid_size), generator=rng)
+            fuel = (fuel + noise).clamp(0.05, 1.0)
 
             terrain_x = 0.2 * torch.cos(2.0 * xx + phase_x)
             terrain_y = 0.2 * torch.sin(2.0 * yy + phase_y)
