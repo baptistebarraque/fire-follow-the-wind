@@ -165,3 +165,14 @@ def test_build_loss() -> None:
     torch.testing.assert_close(focal(logit, y, valid), masked_focal(logit, y, valid, 1.0, 0.5))
     with pytest.raises(ValueError):
         build_loss({"loss": {"name": "dice"}})
+
+
+def test_build_loss_ignores_other_loss_params() -> None:
+    logit, y, valid = _batch(seed=9)
+    section = {"pos_weight": 3.0, "gamma": 1.0, "alpha": 0.5, "normalize": "valid"}
+    bce = build_loss({"loss": {"name": "bce", **section}})
+    torch.testing.assert_close(bce(logit, y, valid), masked_bce(logit, y, valid, 3.0))
+    focal = build_loss({"loss": {"name": "focal", **section}})
+    torch.testing.assert_close(focal(logit, y, valid), masked_focal(logit, y, valid, 1.0, 0.5))
+    with pytest.raises(ValueError, match="pos_wieght"):
+        build_loss({"loss": {"name": "bce", "pos_wieght": 3.0}})

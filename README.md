@@ -62,6 +62,24 @@ pip install -r requirements.txt
 └── report/
 ```
 
+## Training
+
+One script for every model (`src/train.py`). `configs/base.yaml` holds every key with its
+default value; the other configs only override what changes.
+
+```bash
+python src/train.py --config configs/dummy.yaml --dry-run      # smoke test (2 batches, CPU)
+python src/train.py --config configs/persistence.yaml          # baseline, evaluation only
+python src/train.py --config configs/unet.yaml
+python src/train.py --config configs/unet.yaml --override loss.name=focal --override seed=1
+python src/train.py --ablation configs/loss_comparison.yaml    # choice of the loss
+python src/train.py --ablation configs/ablation.yaml           # models x fractions x seeds
+```
+
+Each run writes `runs/<run_name>/` (`config.yaml`, `history.csv`, `best.pt`) and appends one
+line to `results/metrics.csv`. The best epoch is chosen on the validation AUC-PR, and the F1
+threshold is tuned on validation.
+
 ## Tests
 
 ```bash

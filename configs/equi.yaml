@@ -1,0 +1,3 @@
+# Contribution A: D4-equivariant U-Net (symmetry imposed by the architecture).
+name: equi
+model: {name: equi}

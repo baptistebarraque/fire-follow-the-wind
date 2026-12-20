@@ -1,0 +1,43 @@
+# Default values of every key (INIT_REPO §2.6). Other configs only override what changes:
+# train.py merges base.yaml <- --config <- ablation point <- --override, and refuses a key
+# that is not defined here (typo guard).
+
+name: base            # config name, prefix of the run name
+run_name: null        # null: <name>_<loss>_f<fraction>_s<seed>_<timestamp>
+seed: 0
+
+data:
+  dir: data/processed
+  fraction: 1.0       # deterministic subset of the train split (nested across fractions)
+  augment_d4: false   # random D4 element per sample, wind rotated too
+  in_memory: false    # load the arrays in RAM instead of a memory map
+  fake: false         # FakeDataset instead of the processed data
+  fake_n: 64          # FakeDataset sizes (train; val gets half)
+
+model:
+  name: unet          # unet | equi | persistence | dummy (equi_huygens, unet_huygens: planned)
+  base_channels: null # null: the model's default (unet 14, equi 5)
+  depth: 4
+  K: 8                # Huygens: propagation steps
+  extinction: false   # Huygens: learned extinction
+  kappa: 1.0          # Huygens: anisotropy strength
+
+loss:
+  name: bce           # bce | focal; only the parameters of the selected loss are used
+  pos_weight: 3.0     # bce
+  gamma: 2.0          # focal
+  alpha: 0.25         # focal
+  normalize: valid    # focal: valid | pos
+
+train:
+  epochs: 30
+  batch_size: 64
+  lr: 1.0e-3
+  weight_decay: 1.0e-4  # AdamW (decoupled: independent of the loss scale)
+  grad_clip: null       # max gradient norm, null: no clipping
+  device: auto          # auto | cpu | cuda | mps
+  num_workers: 2
+
+out:
+  dir: runs                         # runs/<run_name>/: config, history, best checkpoint
+  metrics_csv: results/metrics.csv  # one line appended per run

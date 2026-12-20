@@ -1,0 +1,4 @@
+# U-Net + D4 augmentation: symmetry learned from the data.
+name: unet_d4
+model: {name: unet}
+data: {augment_d4: true}

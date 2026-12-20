@@ -75,6 +75,35 @@ def masked_f1_iou(
     return f1, iou
 
 
+def best_threshold(
+    probs: torch.Tensor,
+    target: torch.Tensor,
+    mask: Optional[torch.Tensor] = None,
+) -> float:
+    """Probability threshold maximizing F1 on valid pixels (to be tuned on validation).
+
+    Exact: every distinct probability is a candidate. A pixel is predicted on fire when
+    ``probs >= threshold``, as in ``masked_f1_iou``. Returns 0.5 when there is no valid
+    fire pixel.
+    """
+    valid = _valid_mask(target, mask)
+    p = probs[valid].detach().float().reshape(-1)
+    y = (target[valid] > 0.5).detach().float().reshape(-1)
+    n_pos = float(y.sum().item())
+    if n_pos == 0 or p.numel() == 0:
+        return 0.5
+
+    p_sorted, order = torch.sort(p, descending=True)
+    tp = torch.cumsum(y[order], dim=0)
+    n_pred = torch.arange(1, p.numel() + 1, device=p.device, dtype=torch.float32)
+    f1 = 2.0 * tp / (n_pred + n_pos)
+    # Only cut at the end of a group of equal probabilities: ">= threshold" keeps all ties.
+    end_of_group = torch.ones_like(p_sorted, dtype=torch.bool)
+    end_of_group[:-1] = p_sorted[:-1] > p_sorted[1:]
+    f1 = torch.where(end_of_group, f1, torch.full_like(f1, -1.0))
+    return float(p_sorted[torch.argmax(f1)].item())
+
+
 def masked_ece(
     probs: torch.Tensor,
     target: torch.Tensor,
@@ -111,6 +140,7 @@ def compute_metrics(
     mask: Optional[torch.Tensor] = None,
     prev_fire: Optional[torch.Tensor] = None,
     threshold: float = 0.5,
+    prev_valid: Optional[torch.Tensor] = None,
 ) -> Dict[str, float]:
     """Compute all masked metrics (and changing-pixel metrics if prev_fire is given).
 
@@ -121,6 +151,8 @@ def compute_metrics(
         prev_fire: Optional day-J fire mask; if provided, also computes metrics
             restricted to pixels where (prev_fire > 0.5) != (target > 0.5).
         threshold: Probability threshold for F1 and IoU.
+        prev_valid: Optional boolean mask, False where the day-J fire is unknown: such
+            pixels are left out of the changing-pixel metrics (their change is unknown).
     """
     probs = torch.sigmoid(logits)
     auc_pr = masked_auc_pr(probs, target, mask)
@@ -137,6 +169,8 @@ def compute_metrics(
     if prev_fire is not None:
         valid = _valid_mask(target, mask)
         changed = valid & ((prev_fire > 0.5) != (target > 0.5))
+        if prev_valid is not None:
+            changed = changed & prev_valid.bool()
         results["changed_auc_pr"] = masked_auc_pr(probs, target, changed)
         c_f1, c_iou = masked_f1_iou(probs, target, changed, threshold=threshold)
         results["changed_f1"] = c_f1

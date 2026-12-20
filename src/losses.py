@@ -110,13 +110,32 @@ def masked_focal(
     return _masked_mean(loss, valid, denom)
 
 
+# Parameters of each loss in the ``loss`` config section.
+LOSS_PARAMS = {
+    "bce": ("pos_weight",),
+    "focal": ("gamma", "alpha", "normalize"),
+}
+
+
+def loss_params(loss_cfg: dict) -> dict:
+    """Parameters of the selected loss (``loss_cfg["name"]``) found in ``loss_cfg``.
+
+    The section may hold the parameters of every loss (as ``configs/base.yaml`` does), so
+    that ``--override loss.name=focal`` is enough to switch: the parameters of the other
+    losses are ignored. An unknown key raises ``ValueError`` (typo guard)."""
+    name = loss_cfg["name"]
+    if name not in LOSS_PARAMS:
+        raise ValueError(f"unknown loss name {name!r}")
+    known = {"name"}.union(*LOSS_PARAMS.values())
+    unknown = set(loss_cfg) - known
+    if unknown:
+        raise ValueError(f"unknown loss parameters {sorted(unknown)}")
+    return {k: loss_cfg[k] for k in LOSS_PARAMS[name] if k in loss_cfg}
+
+
 def build_loss(cfg: dict) -> LossFn:
     """Loss from the ``loss`` section of a config, e.g. ``{name: bce, pos_weight: 3.0}`` or
     ``{name: focal, gamma: 2.0, alpha: 0.25}``. Returns ``fn(logit, y, valid) -> Tensor``."""
-    params = dict(cfg["loss"])
-    name = params.pop("name")
-    if name == "bce":
-        return partial(masked_bce, **params)
-    if name == "focal":
-        return partial(masked_focal, **params)
-    raise ValueError(f"unknown loss name {name!r}")
+    params = loss_params(cfg["loss"])
+    fn = masked_bce if cfg["loss"]["name"] == "bce" else masked_focal
+    return partial(fn, **params)

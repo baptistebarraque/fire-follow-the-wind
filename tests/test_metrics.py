@@ -1,5 +1,6 @@
 """Unit tests for masked wildfire evaluation metrics."""
 
+import pytest
 import torch
 
 from src.metrics import compute_metrics, masked_auc_pr, masked_f1_iou
@@ -38,3 +39,26 @@ def test_empty_or_all_negative_target() -> None:
     assert masked_auc_pr(probs, target) == 0.0
     f1, iou = masked_f1_iou(probs, target)
     assert f1 == 0.0 and iou == 0.0
+
+
+def test_best_threshold_maximizes_f1() -> None:
+    from src.metrics import best_threshold
+
+    probs = torch.tensor([0.9, 0.8, 0.7, 0.6, 0.3, 0.2, 0.95])
+    target = torch.tensor([1.0, 1.0, 0.0, 1.0, 0.0, 0.0, -1.0])  # last pixel invalid
+    thr = best_threshold(probs, target)
+    f1, _ = masked_f1_iou(probs, target, threshold=thr)
+    # Brute force over every candidate threshold.
+    best = max(masked_f1_iou(probs, target, threshold=float(t))[0] for t in probs[:-1])
+    assert thr == pytest.approx(0.6)
+    assert f1 == pytest.approx(best)
+
+
+def test_best_threshold_keeps_ties_together() -> None:
+    from src.metrics import best_threshold
+
+    # Equal probabilities cannot be split by a threshold: the cut is 0.5 (both) or 0.9.
+    probs = torch.tensor([0.9, 0.5, 0.5, 0.1])
+    target = torch.tensor([1.0, 1.0, 0.0, 0.0])
+    assert best_threshold(probs, target) in (pytest.approx(0.5), pytest.approx(0.9))
+    assert best_threshold(torch.rand(5), torch.zeros(5)) == 0.5
