@@ -15,12 +15,13 @@ data:
   fake_n: 64          # FakeDataset sizes (train; val gets half)
 
 model:
-  name: unet          # unet | equi | persistence | dummy (equi_huygens, unet_huygens: planned)
-  base_channels: null # null: the model's default (unet 14, equi 5)
+  name: unet          # unet | equi | equi_huygens | unet_huygens | persistence | dummy
+  base_channels: null # null: the model's default (unet and unet_huygens 14, equi* 5)
   depth: 4
-  K: 8                # Huygens: propagation steps
-  extinction: false   # Huygens: learned extinction
-  kappa: 1.0          # Huygens: anisotropy strength
+  K: 16               # Huygens: propagation steps = max spread in pixels per day
+  extinction: true    # Huygens: learned extinction e(x)
+  spot_ignition: false  # Huygens: learned spontaneous ignition s(x), away from the front
+  kappa: 1.0          # Huygens: anisotropy strength (fixed, |w| is learned)
 
 loss:
   name: bce           # bce | focal; only the parameters of the selected loss are used

@@ -4,6 +4,8 @@ configs:
   - configs/unet.yaml
   - configs/unet_d4.yaml
   - configs/equi.yaml
+  - configs/unet_huygens.yaml
+  - configs/equi_huygens.yaml
 grid:
   data.fraction: [0.1, 0.25, 1.0]
   seed: [0, 1, 2]

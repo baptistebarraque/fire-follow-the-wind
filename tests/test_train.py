@@ -82,7 +82,7 @@ def test_typo_in_override_fails() -> None:
 
 def test_expand_ablation_files() -> None:
     runs = expand_ablation(load_yaml(CONFIGS / "ablation.yaml"))
-    assert len(runs) == 3 * 3 * 3
+    assert len(runs) == 5 * 3 * 3
     runs = expand_ablation(load_yaml(CONFIGS / "loss_comparison.yaml"))
     assert len(runs) == 6 * 2
     cfgs = [build_config(c, dotted_to_nested(flat)) for c, flat in runs]
@@ -190,3 +190,13 @@ def test_main_ablation_with_overrides(tmp_path) -> None:
     assert len(rows) == 4
     assert [r["seed"] for r in rows] == [0, 1, 0, 1]
     assert [r["loss"].split("-")[0] for r in rows] == ["bce", "bce", "focal", "focal"]
+
+
+@pytest.mark.parametrize("name", ["unet_huygens", "equi_huygens"])
+def test_huygens_models_train(tmp_path, name) -> None:
+    cfg = _fast_cfg(tmp_path, name=name, model={"name": name, "base_channels": 2, "K": 4},
+                    train={"epochs": 1})
+    row = run(cfg)
+    assert row["model"] == name and row["K"] == 4
+    assert row["extinction"] is True and row["spot_ignition"] is False
+    assert row["n_params"] > 0 and 0.0 <= row["auc_pr"] <= 1.0

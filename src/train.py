@@ -60,11 +60,11 @@ from src.models import build_model  # noqa: E402
 BASE_CONFIG = ROOT / "configs" / "base.yaml"
 
 # Columns of out.metrics_csv: INIT_REPO §2.6, plus augment_d4 (U-Net vs U-Net + D4),
-# best_epoch and ece.
+# spot_ignition (Huygens option), best_epoch and ece.
 CSV_COLUMNS = [
     "timestamp", "run_name", "model", "seed", "fraction", "augment_d4", "K", "extinction",
-    "loss", "n_params", "best_epoch", "split", "threshold", "auc_pr", "f1", "iou", "ece",
-    "auc_pr_changed", "f1_changed", "iou_changed",
+    "spot_ignition", "loss", "n_params", "best_epoch", "split", "threshold", "auc_pr", "f1",
+    "iou", "ece", "auc_pr_changed", "f1_changed", "iou_changed",
 ]
 
 # Short names of the loss parameters in run names and in the CSV.
@@ -430,6 +430,7 @@ def run(cfg: dict, dry_run: bool = False) -> dict:
         "augment_d4": cfg["data"]["augment_d4"],
         "K": m["K"],
         "extinction": m["extinction"],
+        "spot_ignition": m["spot_ignition"],
         "loss": loss_tag(cfg["loss"]),
         "n_params": n_params,
         "best_epoch": best_epoch,

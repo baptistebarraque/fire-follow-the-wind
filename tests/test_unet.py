@@ -82,7 +82,10 @@ def test_input_size_check():
 def test_build_model():
     assert isinstance(build_model({"model": {"name": "unet"}}), UNet)
     assert isinstance(build_model({"model": {"name": "equi", "base_channels": 2}}), EquiUNet)
-    with pytest.raises(NotImplementedError):
-        build_model({"model": {"name": "equi_huygens"}})
+    from src.models.huygens import HuygensModel
+
+    for name in ("equi_huygens", "unet_huygens"):
+        assert isinstance(build_model({"model": {"name": name, "base_channels": 2}}),
+                          HuygensModel)
     with pytest.raises(ValueError):
         build_model({"model": {"name": "nope"}})
