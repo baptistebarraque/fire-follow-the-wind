@@ -107,7 +107,7 @@ L'encodeur (A) ne prédit pas le masque. Il prédit des **champs physiques** :
 * `R(x) ≥ 0` : vitesse locale de propagation (softplus) ;
 * `a_d(x)` : facteur d'anisotropie pour chacune des 8 directions voisines d, construit à partir d'un champ vectoriel équivariant prédit w(x) (par ex. a_d = exp(κ · ⟨w(x), −d̂⟩)).
 
-Un module **sans paramètres appris** propage ensuite le feu en K pas (K ≈ 8), avec m₀ = `PrevFireMask` :
+Un module **sans paramètres appris** propage ensuite le feu en K pas (K = 16 : 86 % des allumages de la validation sont à moins de 16 pixels du feu de la veille, contre 67 % pour K = 8), avec m₀ = `PrevFireMask` :
 
 $$m_{k+1}(x) = 1 - \big(1 - m_k(x)\big) \prod_{d \in \mathcal{N}_8} \big(1 - m_k(x+d)\, p_d(x)\big), \qquad p_d(x) = 1 - e^{-\Delta t\, R(x)\, a_d(x)}$$
 
@@ -243,7 +243,7 @@ python src/train.py --ablation configs/ablation.yaml
 | 5 janv. | soutenance | |
 | → 31 janv. | rapport de 5 pages, nettoyage du code, vidéo de 5 min | |
 
-**Plan de repli :** si le module B n'est pas stable le 21 décembre, le poster repose sur A seul (A vs U-Net augmenté vs U-Net, en régime de peu de données). B passe alors dans le rapport final.
+**Plan de repli (abandonné le 20 déc.) :** il prévoyait, si le module B n'était pas stable le 21 décembre, un poster reposant sur A seul. B est jugé stable : il passe le test d'équivariance sur les 8 éléments de D4, apprend un batch (F1 0,88 contre 0,34 pour la persistance) et bat la persistance en AUC-PR de validation dès un run court. Le poster présente donc A et B.
 
 ---
 
