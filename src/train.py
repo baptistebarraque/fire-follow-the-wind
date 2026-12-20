@@ -60,11 +60,13 @@ from src.models import build_model  # noqa: E402
 BASE_CONFIG = ROOT / "configs" / "base.yaml"
 
 # Columns of out.metrics_csv: INIT_REPO §2.6, plus augment_d4 (U-Net vs U-Net + D4),
-# spot_ignition (Huygens option), best_epoch and ece.
+# spot_ignition (Huygens option), best_epoch, ece, auc_pr_ignition (AUC-PR on the pixels
+# not burning on day J), brier, and mean_prob against fire_rate (calibration in the large).
 CSV_COLUMNS = [
     "timestamp", "run_name", "model", "seed", "fraction", "augment_d4", "K", "extinction",
     "spot_ignition", "loss", "n_params", "best_epoch", "split", "threshold", "auc_pr", "f1",
-    "iou", "ece", "auc_pr_changed", "f1_changed", "iou_changed",
+    "iou", "ece", "auc_pr_changed", "f1_changed", "iou_changed", "auc_pr_ignition", "brier",
+    "mean_prob", "fire_rate",
 ]
 
 # Short names of the loss parameters in run names and in the CSV.
@@ -414,7 +416,7 @@ def run(cfg: dict, dry_run: bool = False) -> dict:
                                                   for r in history])
             print(f"  epoch {epoch:3d}/{t['epochs']}  train {train_loss:.4f}  "
                   f"val {val['loss']:.4f}  auc_pr {val['auc_pr']:.4f}  "
-                  f"changed {val['changed_auc_pr']:.4f}  "
+                  f"ignition {val['ignition_auc_pr']:.4f}  "
                   f"f1 {val['f1']:.3f} @ {val['threshold']:.3f}  "
                   f"{elapsed:.0f}s{'  *' if improved else ''}")
             if improved:
@@ -445,10 +447,14 @@ def run(cfg: dict, dry_run: bool = False) -> dict:
         "auc_pr_changed": best["changed_auc_pr"],
         "f1_changed": best["changed_f1"],
         "iou_changed": best["changed_iou"],
+        "auc_pr_ignition": best["ignition_auc_pr"],
+        "brier": best["brier"],
+        "mean_prob": best["mean_prob"],
+        "fire_rate": best["fire_rate"],
     }
     row = {k: _fmt(v) for k, v in row.items()}
     print(f"  best epoch {best_epoch}: auc_pr {row['auc_pr']}, f1 {row['f1']}, "
-          f"iou {row['iou']}, changed auc_pr {row['auc_pr_changed']}")
+          f"iou {row['iou']}, ignition auc_pr {row['auc_pr_ignition']}")
     if not dry_run:
         append_metrics_row(resolve_path(cfg["out"]["metrics_csv"]), row)
     return row
