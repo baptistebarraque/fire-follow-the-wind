@@ -165,7 +165,9 @@ def expand_ablation(spec: dict) -> list[tuple[Path | None, dict]]:
 
     The file has three optional keys: ``configs`` (list of config files), ``variants`` (list
     of ``{dotted.key: value}``) and ``grid`` (``{dotted.key: [values]}``, Cartesian
-    product). Runs = configs x variants x grid points."""
+    product). Runs = grid points x configs x variants, grid points outermost: every config
+    and variant runs at the first grid point (e.g. seed 0) before the next one starts, so a
+    sweep cut short still holds complete comparisons. The first grid key varies slowest."""
     unknown = set(spec) - {"configs", "variants", "grid"}
     if unknown:
         raise KeyError(f"unknown ablation keys {sorted(unknown)}")
@@ -177,7 +179,7 @@ def expand_ablation(spec: dict) -> list[tuple[Path | None, dict]]:
             raise TypeError(f"grid values of {key!r} must be a list, got {values!r}")
     combos = itertools.product(*grid.values())
     points = [dict(zip(grid, combo, strict=True)) for combo in combos]
-    return [(c, {**v, **p}) for c in configs for v in variants for p in points]
+    return [(c, {**v, **p}) for p in points for c in configs for v in variants]
 
 
 def loss_tag(loss_cfg: dict) -> str:

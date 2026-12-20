@@ -84,12 +84,24 @@ def test_expand_ablation_files() -> None:
     runs = expand_ablation(load_yaml(CONFIGS / "ablation.yaml"))
     assert len(runs) == 5 * 3 * 3
     runs = expand_ablation(load_yaml(CONFIGS / "loss_comparison.yaml"))
-    assert len(runs) == 6 * 2
+    assert len(runs) == 6 * 3
     cfgs = [build_config(c, dotted_to_nested(flat)) for c, flat in runs]
     tags = {loss_tag(c["loss"]) for c in cfgs}
     assert tags == {"bce-w1.0", "bce-w3.0", "bce-w10.0", "focal-g2.0-a0.25-nvalid",
                     "focal-g2.0-a0.5-nvalid", "focal-g2.0-a0.75-nvalid"}
-    assert {c["seed"] for c in cfgs} == {0, 1}
+    assert {c["seed"] for c in cfgs} == {0, 1, 2}
+
+
+def test_expand_ablation_runs_every_variant_before_the_next_grid_point() -> None:
+    spec = {"configs": ["configs/unet.yaml", "configs/equi.yaml"],
+            "variants": [{"loss.pos_weight": 1.0}, {"loss.pos_weight": 3.0}],
+            "grid": {"seed": [0, 1], "data.fraction": [0.1, 1.0]}}
+    runs = expand_ablation(spec)
+    assert len(runs) == 2 * 2 * 2 * 2
+    points = [(flat["seed"], flat["data.fraction"]) for _, flat in runs]
+    assert points == [(s, f) for s in (0, 1) for f in (0.1, 1.0) for _ in range(4)]
+    first = {(c.name, flat["loss.pos_weight"]) for c, flat in runs[:4]}
+    assert first == {(n, w) for n in ("unet.yaml", "equi.yaml") for w in (1.0, 3.0)}
 
 
 def test_expand_ablation_without_configs_or_grid() -> None:
@@ -188,8 +200,8 @@ def test_main_ablation_with_overrides(tmp_path) -> None:
                  "--override", f"out.dir={(tmp_path / 'runs').as_posix()}",
                  "--override", "data.fake_n=8"])
     assert len(rows) == 4
-    assert [r["seed"] for r in rows] == [0, 1, 0, 1]
-    assert [r["loss"].split("-")[0] for r in rows] == ["bce", "bce", "focal", "focal"]
+    assert [r["seed"] for r in rows] == [0, 0, 1, 1]
+    assert [r["loss"].split("-")[0] for r in rows] == ["bce", "focal", "bce", "focal"]
 
 
 @pytest.mark.parametrize("name", ["unet_huygens", "equi_huygens"])

@@ -11,5 +11,5 @@ variants:
   - {loss.name: focal, loss.gamma: 2.0, loss.alpha: 0.75}
 grid:
   data.fraction: [0.25]
-  seed: [0, 1]
-  train.epochs: [10]
+  seed: [0, 1, 2]
+  train.epochs: [15]
