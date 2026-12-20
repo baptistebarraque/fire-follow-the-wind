@@ -1,7 +1,7 @@
 """Unit tests for the differentiable Huygens propagation module."""
 
-import torch
 import pytest
+import torch
 
 from src.models.huygens import HuygensPropagation
 

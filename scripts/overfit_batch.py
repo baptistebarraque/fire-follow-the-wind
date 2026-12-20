@@ -25,37 +25,28 @@ import torch.nn.functional as F
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.constants import CHANNELS, PREV_FIRE_IDX, VECTOR_IDX  # noqa: E402
+from src.constants import PREV_FIRE_IDX, VECTOR_IDX  # noqa: E402
 from src.models import build_model  # noqa: E402
+from src.prepare_data import iter_records, record_to_arrays  # noqa: E402
 
 DEFAULT_TFRECORD = (
     ROOT / "data" / "raw" / "archive(1)" / "next_day_wildfire_spread_train_00.tfrecord"
 )
-SIZE = 64
-
-
-def wind_to_uv(th_deg: np.ndarray, vs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """GRIDMET wind (direction it blows *from*, degrees clockwise from north) -> (u east, v north).
-
-    The vector points where the wind pushes the fire (SPEC §3.2).
-    """
-    theta = np.deg2rad(th_deg)
-    return -vs * np.sin(theta), -vs * np.cos(theta)
 
 
 def read_samples(path: Path, n_scan: int) -> tuple[np.ndarray, np.ndarray]:
-    """First ``n_scan`` records -> x (N, 12, 64, 64) in ``CHANNELS`` order, y (N, 64, 64)."""
-    from tfrecord.reader import tfrecord_loader
+    """First ``n_scan`` records -> x (N, 12, 64, 64) in ``CHANNELS`` order, y (N, 64, 64).
 
+    Same conversion as ``src/prepare_data.py`` (wind to (u, v), invalid wind repaired).
+    """
     xs, ys = [], []
-    for i, rec in enumerate(tfrecord_loader(str(path), None)):
+    for i, rec in enumerate(iter_records(path)):
         if i >= n_scan:
             break
-        f = {k: v.reshape(SIZE, SIZE) for k, v in rec.items()}
-        f["u"], f["v"] = wind_to_uv(f["th"], f["vs"])
-        xs.append(np.stack([f[c] for c in CHANNELS]))
-        ys.append(f["FireMask"])
-    return np.stack(xs).astype(np.float32), np.stack(ys).astype(np.float32)
+        x, y, _ = record_to_arrays(rec)
+        xs.append(x)
+        ys.append(y)
+    return np.stack(xs), np.stack(ys).astype(np.float32)
 
 
 def normalize(x: np.ndarray) -> np.ndarray:

@@ -9,7 +9,6 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-
 # 8-connected neighborhood offsets (dy, dx) in image coordinates:
 # y increases downward (South), x increases rightward (East).
 _NEIGHBOR_OFFSETS: tuple[tuple[int, int], ...] = (
