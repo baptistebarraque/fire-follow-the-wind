@@ -20,12 +20,12 @@ from pathlib import Path
 
 import numpy as np
 import torch
-import torch.nn.functional as F
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src.constants import PREV_FIRE_IDX, VECTOR_IDX  # noqa: E402
+from src.losses import masked_bce  # noqa: E402
 from src.models import build_model  # noqa: E402
 from src.prepare_data import iter_records, record_to_arrays  # noqa: E402
 
@@ -62,13 +62,6 @@ def normalize(x: np.ndarray) -> np.ndarray:
     x[:, [iu, iv]] /= scale
     x[:, PREV_FIRE_IDX] = np.clip(x[:, PREV_FIRE_IDX], 0.0, 1.0)  # unknown (-1) -> 0
     return x
-
-
-def masked_bce(logit: torch.Tensor, y: torch.Tensor, valid: torch.Tensor, pos_weight: float):
-    loss = F.binary_cross_entropy_with_logits(
-        logit[:, 0], y, pos_weight=torch.tensor(pos_weight, device=y.device), reduction="none"
-    )
-    return (loss * valid).sum() / valid.sum()
 
 
 def scores(pred: torch.Tensor, y: torch.Tensor, valid: torch.Tensor) -> dict[str, float]:
