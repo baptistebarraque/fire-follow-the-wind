@@ -60,6 +60,7 @@ def test_fire_rgb_and_plot_run():
 # ---- R map, probability, data curves, fields figure ------------------------------------
 
 import csv  # noqa: E402
+import shutil  # noqa: E402
 
 import pytest  # noqa: E402
 
@@ -71,6 +72,7 @@ from src.visualize import (  # noqa: E402
     figure_fields,
     gain_stats,
     load_results,
+    main,
     pick_samples,
     plot_probability,
     plot_R_map,
@@ -158,3 +160,22 @@ def test_figure_fields(tmp_path, name):
                                                   "depth": 2, "K": 2}}))
     out = figure_fields(tmp_path / "runs" / row["run_name"], tmp_path / "f.png", n=2)
     assert out.exists() and out.stat().st_size > 0
+
+
+def test_figure_fields_with_moved_data(tmp_path, fake_ndws):
+    # A run trained on another machine: --override data.dir points to the local data.
+    machine_a = tmp_path / "machine_a"
+    shutil.copytree(fake_ndws.processed_dir, machine_a)
+    cfg = build_config(ROOT / "configs" / "dummy.yaml", {
+        "data": {"fake": False, "dir": str(machine_a)},
+        "train": {"epochs": 1, "batch_size": 4, "num_workers": 0, "device": "cpu"},
+        "out": {"dir": str(tmp_path / "runs"), "metrics_csv": str(tmp_path / "m.csv")},
+    })
+    row = run(cfg)
+    machine_b = machine_a.rename(tmp_path / "machine_b")
+    run_dir = tmp_path / "runs" / row["run_name"]
+    with pytest.raises(FileNotFoundError):
+        figure_fields(run_dir, tmp_path / "f.png", n=1)
+    out = main(["fields", str(run_dir), "--out", str(tmp_path / "g.png"), "--n", "1",
+                "--override", f"data.dir={machine_b.as_posix()}"])
+    assert out.exists()
