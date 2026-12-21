@@ -77,6 +77,7 @@ python src/train.py --ablation configs/loss_comparison.yaml    # choice of the l
 python src/train.py --ablation configs/ablation.yaml           # models x fractions x seeds
 python src/train.py --ablation configs/ablation.yaml --skip-done   # resume: skip finished runs
 python src/train.py --ablation configs/ablation.yaml --only data.fraction=0.1,0.25 --skip-done --max-hours 10
+python src/train.py --ablation configs/ablation_k.yaml --skip-done  # propagation range K
 ```
 
 The ablation runs fraction by fraction, the cheapest first. Each fraction runs every model
@@ -85,6 +86,13 @@ The 10 % and 25 % fractions cost about a quarter of the sweep. `--only KEY=V1,V2
 part of the sweep (repeatable, e.g. `--only model.name=equi,equi_huygens`). `--max-hours H`
 starts no new run after H hours, so that a time-limited GPU session ends cleanly; the same
 command with `--skip-done` then resumes.
+
+`configs/ablation_k.yaml` varies the propagation range of `unet_huygens` at 100 % of the
+data: K = 8, 16, 32 steps × 3 seeds. With K steps, the fire reaches pixels at most K away
+(8-neighborhood): 73 % of the validation fire pixels of day J+1 lie within 8 pixels of the
+day-J fire, 89 % within 16, about 98 % within 32. The question is whether the recall gained
+at K = 32 beats the false positives of a wider spread (compare the AUC-PR). The K = 16 runs
+are those of the main ablation: run in the same state, `--skip-done` does not repeat them.
 
 The sweep takes about 160 h on a laptop CPU: it runs on a Kaggle GPU (see
 [Training on Kaggle](#training-on-kaggle-gpu)). `--skip-done` skips every run already

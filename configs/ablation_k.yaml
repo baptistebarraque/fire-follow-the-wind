@@ -1,0 +1,18 @@
+# Ablation of the propagation range K (SPEC §5.2, module B): unet_huygens at 100 % of the
+# data, K = 8, 16, 32 steps (= max spread in pixels per day) x 3 seeds.
+# Share of the fire pixels of day J+1 within K pixels (Chebyshev) of the day-J fire, i.e.
+# reachable by the propagation: K = 8: 85 % (train) / 73 % (val); K = 16: 93 % / 89 %;
+# K = 32: about 99 % / 98 %. Question: does the recall gained at K = 32 beat the false
+# positives of a wider spread? Compare the validation AUC-PR, never the loss values (the
+# loss falls as fewer fire pixels are out of reach, their logit clamped at -30).
+# K = 16 is the setting of the main ablation (configs/ablation.yaml): run in the same
+# state (out.dir, out.metrics_csv), --skip-done takes those 3 runs as finished.
+configs:
+  - configs/unet_huygens.yaml
+variants:
+  - {model.K: 8}
+  - {model.K: 16}
+  - {model.K: 32}
+grid:
+  data.fraction: [1.0]
+  seed: [0, 1, 2]
