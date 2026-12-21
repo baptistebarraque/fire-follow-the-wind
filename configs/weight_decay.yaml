@@ -1,0 +1,21 @@
+# Choice of the weight decay, before the main ablation (like the loss: once, then the same
+# value for every model). In the propagation range ablation (configs/ablation_k.yaml),
+# unet_huygens reached its best validation AUC-PR at epochs 6-13 of 30, then lost about
+# 0.06 while its train loss kept falling: overfitting. Does a stronger L2 penalty raise
+# the peak itself? The best checkpoint is kept anyway: compare the best validation AUC-PR.
+# AdamW decouples the decay: each step shrinks the weights by lr x weight_decay, i.e. at
+# most 1e-7 (1e-4, current value), 1e-5 (1e-2) or 1e-4 (1e-1) per step, over 7020 steps.
+# unet: the penalty must not hurt the baseline. Seed 0, 100 % of the data.
+# Already finished in a shared state (out.dir, out.metrics_csv), --skip-done reuses:
+# unet_huygens at 1e-4 (ablation_k, K = 16, seed 0) and unet at 1e-4 (main ablation).
+# Values written 1.0e-4, not 1e-4: YAML 1.1 (PyYAML) reads 1e-4 as a string.
+configs:
+  - configs/unet.yaml
+  - configs/unet_huygens.yaml
+variants:
+  - {train.weight_decay: 1.0e-4}
+  - {train.weight_decay: 1.0e-2}
+  - {train.weight_decay: 1.0e-1}
+grid:
+  data.fraction: [1.0]
+  seed: [0]

@@ -72,7 +72,7 @@ def test_parse_overrides() -> None:
         parse_overrides(["seed"])
 
 
-ABLATION_FILES = ("ablation", "ablation_k", "loss_comparison")
+ABLATION_FILES = ("ablation", "ablation_k", "loss_comparison", "weight_decay")
 
 
 @pytest.mark.parametrize("path", sorted(p for p in CONFIGS.glob("*.yaml")
@@ -160,6 +160,24 @@ def test_ablation_k_file() -> None:
     main_keys = [comparable_config(c) for c in main_runs]
     shared = [c for c in cfgs if comparable_config(c) in main_keys]
     assert [(c["seed"], c["model"]["K"]) for c in shared] == [(0, 16), (1, 16), (2, 16)]
+
+
+def test_weight_decay_file() -> None:
+    """configs/weight_decay.yaml: unet and unet_huygens at 100 %, seed 0, weight decay 1e-4,
+    1e-2, 1e-1 (floats, not strings). The 1e-4 runs are those of the main ablation (unet)
+    and of ablation_k (unet_huygens, K = 16): --skip-done reuses them."""
+    runs = expand_ablation(load_yaml(CONFIGS / "weight_decay.yaml"))
+    cfgs = [build_config(c, dotted_to_nested(flat)) for c, flat in runs]
+    assert [(c["name"], c["train"]["weight_decay"]) for c in cfgs] == [
+        (name, wd) for name in ("unet", "unet_huygens") for wd in (1e-4, 1e-2, 1e-1)]
+    assert all(isinstance(c["train"]["weight_decay"], float) for c in cfgs)
+    assert {(c["seed"], c["data"]["fraction"], c["model"]["K"]) for c in cfgs} == {(0, 1.0, 16)}
+    done = [comparable_config(build_config(c, dotted_to_nested(flat)))
+            for name in ("ablation.yaml", "ablation_k.yaml")
+            for c, flat in expand_ablation(load_yaml(CONFIGS / name))]
+    shared = [(c["name"], c["train"]["weight_decay"]) for c in cfgs
+              if comparable_config(c) in done]
+    assert shared == [("unet", 1e-4), ("unet_huygens", 1e-4)]
 
 
 def test_min_steps_of_the_ablation() -> None:
