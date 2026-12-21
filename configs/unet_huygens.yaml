@@ -1,0 +1,3 @@
+# Contribution B alone: standard U-Net encoder of physical fields + Huygens propagation.
+name: unet_huygens
+model: {name: unet_huygens}

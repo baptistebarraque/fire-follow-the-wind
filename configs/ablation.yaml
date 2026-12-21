@@ -1,0 +1,12 @@
+# Main ablation (SPEC §5.2): models x train fractions x seeds.
+# Every run: base.yaml <- one of `configs` <- one of `variants` <- one grid point <- --override.
+configs:
+  - configs/unet.yaml
+  - configs/unet_d4.yaml
+  - configs/equi.yaml
+  - configs/unet_huygens.yaml
+  - configs/equi_huygens.yaml
+# Order: seed 0 for every fraction and model first, then seed 1, then seed 2.
+grid:
+  seed: [0, 1, 2]
+  data.fraction: [0.1, 0.25, 1.0]

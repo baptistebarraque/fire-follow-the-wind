@@ -1,0 +1,5 @@
+# Smoke test: fake data, 2-layer CNN, 1 epoch (CI and --dry-run).
+name: dummy
+data: {fake: true}
+model: {name: dummy}
+train: {epochs: 1, batch_size: 8, num_workers: 0}

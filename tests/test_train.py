@@ -1,0 +1,214 @@
+"""Tests of the training script: configs, ablation grids, and end-to-end runs on tiny data."""
+
+from __future__ import annotations
+
+import csv
+
+import pytest
+import torch
+
+from src.models import build_model
+from src.train import (
+    CSV_COLUMNS,
+    ROOT,
+    build_config,
+    dotted_to_nested,
+    expand_ablation,
+    load_yaml,
+    loss_tag,
+    main,
+    merge,
+    parse_overrides,
+    run,
+)
+
+CONFIGS = ROOT / "configs"
+
+
+def _read_csv(path):
+    with open(path, newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def _fast_cfg(tmp_path, **sections) -> dict:
+    """Fake data, tiny model and budget, outputs in tmp_path."""
+    cfg = build_config(CONFIGS / "dummy.yaml", {
+        "data": {"fake_n": 16},
+        "train": {"epochs": 2, "batch_size": 4},
+        "out": {"dir": str(tmp_path / "runs"), "metrics_csv": str(tmp_path / "metrics.csv")},
+    })
+    return merge(cfg, sections)
+
+
+# ---- configs ---------------------------------------------------------------------------
+
+
+def test_merge_is_recursive_and_rejects_unknown_keys() -> None:
+    base = {"a": 1, "s": {"x": 1, "y": 2}}
+    assert merge(base, {"s": {"y": 3}}) == {"a": 1, "s": {"x": 1, "y": 3}}
+    assert base == {"a": 1, "s": {"x": 1, "y": 2}}  # not modified
+    with pytest.raises(KeyError, match="s.z"):
+        merge(base, {"s": {"z": 0}})
+    with pytest.raises(TypeError):
+        merge(base, {"s": 5})
+
+
+def test_parse_overrides() -> None:
+    nested = parse_overrides(["train.lr=1e-4", "seed=2", "loss.name=focal",
+                              "data.augment_d4=true", "model.base_channels=null"])
+    assert nested == {
+        "train": {"lr": 1e-4}, "seed": 2, "loss": {"name": "focal"},
+        "data": {"augment_d4": True}, "model": {"base_channels": None},
+    }
+    with pytest.raises(ValueError):
+        parse_overrides(["seed"])
+
+
+@pytest.mark.parametrize("path", sorted(p for p in CONFIGS.glob("*.yaml")
+                                        if p.stem not in ("ablation", "loss_comparison")),
+                         ids=lambda p: p.stem)
+def test_every_config_builds(path) -> None:
+    cfg = build_config(path)
+    assert cfg["name"] == path.stem
+    assert set(cfg) == set(load_yaml(CONFIGS / "base.yaml"))
+
+
+def test_typo_in_override_fails() -> None:
+    with pytest.raises(KeyError):
+        build_config(CONFIGS / "unet.yaml", dotted_to_nested({"train.learning_rate": 1e-3}))
+    with pytest.raises(ValueError):
+        build_config(CONFIGS / "unet.yaml", {"loss": {"name": "dice"}})
+
+
+def test_expand_ablation_files() -> None:
+    runs = expand_ablation(load_yaml(CONFIGS / "ablation.yaml"))
+    assert len(runs) == 5 * 3 * 3
+    runs = expand_ablation(load_yaml(CONFIGS / "loss_comparison.yaml"))
+    assert len(runs) == 6 * 3
+    cfgs = [build_config(c, dotted_to_nested(flat)) for c, flat in runs]
+    tags = {loss_tag(c["loss"]) for c in cfgs}
+    assert tags == {"bce-w1.0", "bce-w3.0", "bce-w10.0", "focal-g2.0-a0.25-nvalid",
+                    "focal-g2.0-a0.5-nvalid", "focal-g2.0-a0.75-nvalid"}
+    assert {c["seed"] for c in cfgs} == {0, 1, 2}
+
+
+def test_expand_ablation_runs_every_variant_before_the_next_grid_point() -> None:
+    spec = {"configs": ["configs/unet.yaml", "configs/equi.yaml"],
+            "variants": [{"loss.pos_weight": 1.0}, {"loss.pos_weight": 3.0}],
+            "grid": {"seed": [0, 1], "data.fraction": [0.1, 1.0]}}
+    runs = expand_ablation(spec)
+    assert len(runs) == 2 * 2 * 2 * 2
+    points = [(flat["seed"], flat["data.fraction"]) for _, flat in runs]
+    assert points == [(s, f) for s in (0, 1) for f in (0.1, 1.0) for _ in range(4)]
+    first = {(c.name, flat["loss.pos_weight"]) for c, flat in runs[:4]}
+    assert first == {(n, w) for n in ("unet.yaml", "equi.yaml") for w in (1.0, 3.0)}
+
+
+def test_expand_ablation_without_configs_or_grid() -> None:
+    assert expand_ablation({}) == [(None, {})]
+    assert len(expand_ablation({"grid": {"seed": [0, 1], "data.fraction": [0.1, 1.0]}})) == 4
+    with pytest.raises(KeyError):
+        expand_ablation({"grids": {}})
+
+
+# ---- models ----------------------------------------------------------------------------
+
+
+def test_persistence_and_dummy_models() -> None:
+    x = torch.randn(2, 12, 64, 64)
+    x[:, 11] = (torch.rand(2, 64, 64) < 0.1).float()
+    pers = build_model({"model": {"name": "persistence"}})
+    assert sum(p.numel() for p in pers.parameters()) == 0
+    out = pers(x)
+    assert out.shape == (2, 1, 64, 64)
+    assert torch.equal(out[:, 0] > 0, x[:, 11] > 0.5)
+    assert build_model({"model": {"name": "dummy"}})(x).shape == (2, 1, 64, 64)
+
+
+# ---- end-to-end runs -------------------------------------------------------------------
+
+
+def test_dry_run_writes_no_metrics_row(tmp_path) -> None:
+    row = run(_fast_cfg(tmp_path), dry_run=True)
+    assert set(row) == set(CSV_COLUMNS)
+    run_dir = tmp_path / "runs" / row["run_name"]
+    assert row["run_name"].startswith("dryrun_")
+    assert (run_dir / "best.pt").exists() and (run_dir / "config.yaml").exists()
+    assert len(_read_csv(run_dir / "history.csv")) == 1
+    assert not (tmp_path / "metrics.csv").exists()
+
+
+def test_runs_append_to_metrics_csv(tmp_path) -> None:
+    cfg = _fast_cfg(tmp_path, train={"grad_clip": 1.0})
+    row1 = run(cfg)
+    row2 = run(merge(cfg, {"loss": {"name": "focal"}}))
+    assert row1["run_name"] != row2["run_name"]
+
+    rows = _read_csv(tmp_path / "metrics.csv")
+    assert list(rows[0]) == CSV_COLUMNS
+    assert [r["loss"] for r in rows] == ["bce-w3.0", "focal-g2.0-a0.25-nvalid"]
+    assert all(r["split"] == "val" and 1 <= int(r["best_epoch"]) <= 2 for r in rows)
+    assert all(0.0 <= float(r["auc_pr"]) <= 1.0 for r in rows)
+
+    history = _read_csv(tmp_path / "runs" / row1["run_name"] / "history.csv")
+    assert [int(h["epoch"]) for h in history] == [1, 2]
+    best = max(history, key=lambda h: float(h["val_auc_pr"]))
+    assert int(best["epoch"]) == row1["best_epoch"]
+
+    ckpt = torch.load(tmp_path / "runs" / row1["run_name"] / "best.pt", weights_only=False)
+    assert ckpt["epoch"] == row1["best_epoch"]
+    assert ckpt["val"]["threshold"] == pytest.approx(row1["threshold"], abs=1e-6)
+    build_model(ckpt["config"]).load_state_dict(ckpt["model"])
+
+
+def test_metrics_csv_with_other_columns_is_refused(tmp_path) -> None:
+    (tmp_path / "metrics.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="columns"):
+        run(_fast_cfg(tmp_path, train={"epochs": 1}))
+
+
+def test_persistence_is_evaluated_without_training(tmp_path) -> None:
+    row = run(_fast_cfg(tmp_path, name="persistence", model={"name": "persistence"}))
+    assert row["n_params"] == 0 and row["best_epoch"] == 0
+    assert row["auc_pr"] > 0
+    # FakeDataset: tomorrow = today grown downwind, so every changing pixel ignites, and
+    # persistence never predicts an ignition.
+    assert row["f1_changed"] == 0.0
+
+
+def test_run_on_processed_data(tmp_path, fake_ndws) -> None:
+    cfg = _fast_cfg(
+        tmp_path,
+        data={"fake": False, "dir": str(fake_ndws.processed_dir), "augment_d4": True},
+        model={"name": "unet", "base_channels": 4},
+        train={"epochs": 1},
+    )
+    row = run(cfg)
+    assert row["n_params"] > 0
+    assert len(_read_csv(tmp_path / "metrics.csv")) == 1
+
+
+def test_main_ablation_with_overrides(tmp_path) -> None:
+    ablation = tmp_path / "abl.yaml"
+    ablation.write_text(
+        f"configs: [{(CONFIGS / 'dummy.yaml').as_posix()}]\n"
+        "variants:\n  - {loss.name: bce}\n  - {loss.name: focal}\n"
+        "grid:\n  seed: [0, 1]\n",
+        encoding="utf-8",
+    )
+    rows = main(["--ablation", str(ablation), "--dry-run",
+                 "--override", f"out.dir={(tmp_path / 'runs').as_posix()}",
+                 "--override", "data.fake_n=8"])
+    assert len(rows) == 4
+    assert [r["seed"] for r in rows] == [0, 0, 1, 1]
+    assert [r["loss"].split("-")[0] for r in rows] == ["bce", "focal", "bce", "focal"]
+
+
+@pytest.mark.parametrize("name", ["unet_huygens", "equi_huygens"])
+def test_huygens_models_train(tmp_path, name) -> None:
+    cfg = _fast_cfg(tmp_path, name=name, model={"name": name, "base_channels": 2, "K": 4},
+                    train={"epochs": 1})
+    row = run(cfg)
+    assert row["model"] == name and row["K"] == 4
+    assert row["extinction"] is True and row["spot_ignition"] is False
+    assert row["n_params"] > 0 and 0.0 <= row["auc_pr"] <= 1.0

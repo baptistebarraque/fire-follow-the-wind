@@ -1,0 +1,16 @@
+# Choice of the loss, once, on the reference U-Net (SPEC §5.4: then the same loss for all
+# models). Reduced data (25%), same epochs as base.yaml (30): compare the validation
+# AUC-PR, never the loss values.
+configs:
+  - configs/unet.yaml
+variants:
+  - {loss.name: bce, loss.pos_weight: 1.0}
+  - {loss.name: bce, loss.pos_weight: 3.0}
+  - {loss.name: bce, loss.pos_weight: 10.0}
+  - {loss.name: focal, loss.gamma: 2.0, loss.alpha: 0.25}
+  - {loss.name: focal, loss.gamma: 2.0, loss.alpha: 0.5}
+  - {loss.name: focal, loss.gamma: 2.0, loss.alpha: 0.75}
+grid:
+  data.fraction: [0.25]
+  seed: [0, 1, 2]
+  train.epochs: [30]

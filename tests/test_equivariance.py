@@ -366,3 +366,57 @@ def test_invalid_inputs():
         GroupConv(4, 4)(_regular(channels=5))  # wrong number of fields
     with pytest.raises(ValueError):
         GroupConv(4, 4)(_input())  # not a regular field
+
+
+# --------------------------------------------------------------------------------------
+# Model A + B: equivariant encoder + Huygens propagation
+# --------------------------------------------------------------------------------------
+
+
+def _equi_huygens(steps: int = 4) -> nn.Module:
+    """A + B with every optional field (e, s) and random head weights, float64, eval."""
+    from src.models.huygens import HuygensModel
+
+    encoder = EquiPhysicsEncoder(base_channels=2, depth=2, extinction=True, spot_ignition=True)
+    with torch.no_grad():
+        for p in encoder.head.parameters():
+            p.normal_()
+    _randomize_all_batchnorms(encoder)
+    return HuygensModel(encoder, num_steps=steps).double().eval()
+
+
+def _input_with_fire(size: int = SIZE) -> torch.Tensor:
+    from src.constants import PREV_FIRE_IDX
+
+    x = _input(size=size)
+    x[:, PREV_FIRE_IDX] = (torch.rand(B, size, size, dtype=torch.float64) < 0.1).double()
+    return x
+
+
+@pytest.mark.parametrize("g", G)
+def test_equi_huygens(g):
+    """The full model A + B: the logit transforms like the target mask."""
+    net = _equi_huygens()
+    assert _error(net, _input_with_fire(), g, d4.apply_d4, d4.apply_d4_target) < 1e-8
+
+
+def test_equi_huygens_physical_fields_are_equivariant():
+    net, g = _equi_huygens(), d4.element_index(1, 1)
+    x = _input_with_fire()
+    f, f_g = net.physical_fields(x), net.physical_fields(d4.apply_d4(x, g))
+    for key in ("R", "e", "s", "m0", "m"):
+        assert (f_g[key] - d4.transform_spatial(f[key], g)).abs().max() < 1e-8, key
+    assert (f_g["w"] - d4.act_vector(f["w"], g)).abs().max() < 1e-8
+
+
+def test_equi_huygens_gradients_reach_every_head():
+    from src.models.huygens import HuygensModel
+
+    encoder = EquiPhysicsEncoder(base_channels=2, depth=2, extinction=True, spot_ignition=True)
+    net = HuygensModel(encoder, num_steps=4)
+    out = net(_input_with_fire().float())
+    assert out.shape == (B, 1, SIZE, SIZE)
+    out.mean().backward()
+    for conv in ("r_conv", "w_conv", "e_conv", "s_conv"):
+        grad = getattr(net.encoder.head, conv).weight.grad
+        assert grad is not None and grad.abs().sum() > 0, conv

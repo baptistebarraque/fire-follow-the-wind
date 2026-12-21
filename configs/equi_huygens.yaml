@@ -1,0 +1,3 @@
+# Contribution A + B: equivariant encoder of physical fields (R, w, e) + Huygens propagation.
+name: equi_huygens
+model: {name: equi_huygens}

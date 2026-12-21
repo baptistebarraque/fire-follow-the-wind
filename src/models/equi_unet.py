@@ -25,7 +25,8 @@ Heads on top of the backbone features (B, C, 8, H, W):
 
 * ``LogitHead``: fire logit (B, 1, H, W), invariant scalar field. Model A = ``EquiUNet``.
 * ``PhysicsHead``: physical fields for the Huygens propagation module (model A + B):
-  speed ``R`` (scalar, >= 0), push direction ``w`` (vector), extinction ``e`` (scalar, [0, 1]).
+  speed ``R`` (scalar, >= 0), push direction ``w`` (vector), extinction ``e`` (scalar, [0, 1]),
+  spontaneous ignition ``s`` (scalar, [0, 1], optional).
   ``EquiPhysicsEncoder`` = backbone + ``PhysicsHead``.
 """
 
@@ -159,17 +160,22 @@ class PhysicsHead(nn.Module):
 
     * ``R`` (B, 1, H, W): local spread rate, ``softplus`` (>= 0), invariant scalar field;
     * ``w`` (B, 2, H, W): push direction (u, v), vector field (``d4.act_vector``);
-    * ``e`` (B, 1, H, W): extinction in [0, 1], ``sigmoid``, only if ``extinction``.
+    * ``e`` (B, 1, H, W): extinction in [0, 1], ``sigmoid``, only if ``extinction``;
+    * ``s`` (B, 1, H, W): spontaneous ignition in [0, 1], ``sigmoid``, only if
+      ``spot_ignition`` (fire appearing away from the propagated front).
 
-    At initialization the weights of the ``R`` and ``e`` convolutions are zero, so that
-    ``R = r_init`` and ``e = e_init`` everywhere: a slow fire with little extinction, which
-    keeps the propagation stable at the start of training.
+    At initialization the weights of the ``R``, ``e`` and ``s`` convolutions are zero, so
+    that ``R = r_init``, ``e = e_init`` and ``s = s_init`` everywhere: a slow fire with little
+    extinction and almost no spontaneous ignition, which keeps the propagation stable at the
+    start of training.
 
     Args:
         in_channels: number of backbone output fields.
         extinction: also predict ``e``.
         r_init: initial value of ``R``.
         e_init: initial value of ``e``.
+        spot_ignition: also predict ``s``.
+        s_init: initial value of ``s``.
     """
 
     def __init__(
@@ -178,9 +184,12 @@ class PhysicsHead(nn.Module):
         extinction: bool = False,
         r_init: float = 0.1,
         e_init: float = 0.1,
+        spot_ignition: bool = False,
+        s_init: float = 1e-3,
     ) -> None:
         super().__init__()
         self.extinction = extinction
+        self.spot_ignition = spot_ignition
         self.pool = GroupPool("mean")
         self.r_conv = GroupConv(in_channels, 1, 1)
         self.w_conv = GroupConv(in_channels, 1, 1, bias=False)  # a shared bias cancels in w
@@ -191,6 +200,10 @@ class PhysicsHead(nn.Module):
             self.e_conv = GroupConv(in_channels, 1, 1)
             nn.init.zeros_(self.e_conv.weight)
             nn.init.constant_(self.e_conv.bias, math.log(e_init / (1.0 - e_init)))
+        if spot_ignition:
+            self.s_conv = GroupConv(in_channels, 1, 1)
+            nn.init.zeros_(self.s_conv.weight)
+            nn.init.constant_(self.s_conv.bias, math.log(s_init / (1.0 - s_init)))
 
     def forward(self, f: torch.Tensor) -> dict[str, torch.Tensor]:
         fields = {
@@ -199,6 +212,8 @@ class PhysicsHead(nn.Module):
         }
         if self.extinction:
             fields["e"] = torch.sigmoid(self.pool(self.e_conv(f)))
+        if self.spot_ignition:
+            fields["s"] = torch.sigmoid(self.pool(self.s_conv(f)))
         return fields
 
 
@@ -227,7 +242,7 @@ class EquiUNet(nn.Module):
 class EquiPhysicsEncoder(nn.Module):
     """Encoder of model A + B: ``EquiBackbone`` + ``PhysicsHead``.
 
-    ``forward(x)`` returns the dict of physical fields ``{"R", "w"[, "e"]}`` (see
+    ``forward(x)`` returns the dict of physical fields ``{"R", "w"[, "e"][, "s"]}`` (see
     ``PhysicsHead``); the Huygens propagation module (``huygens.py``) turns them into the
     next-day fire probability starting from ``PrevFireMask``.
     """
@@ -240,10 +255,12 @@ class EquiPhysicsEncoder(nn.Module):
         extinction: bool = False,
         vector_idx: tuple[int, int] | None = VECTOR_IDX,
         up_mode: str = "bilinear",
+        spot_ignition: bool = False,
     ) -> None:
         super().__init__()
         self.backbone = EquiBackbone(in_channels, base_channels, depth, vector_idx, up_mode)
-        self.head = PhysicsHead(self.backbone.out_channels, extinction)
+        self.head = PhysicsHead(self.backbone.out_channels, extinction,
+                                spot_ignition=spot_ignition)
 
     def forward(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         return self.head(self.backbone(x))

@@ -20,12 +20,19 @@ Structure (``depth = 4``, ``base_channels = c``)::
 
 ``DoubleConv`` = (Conv 3x3 without bias, BatchNorm, ReLU) x 2. Upsampling is bilinear and has
 no weights (no transposed convolution).
+
+``UNetPhysicsEncoder`` (= ``UNetBackbone`` + ``PlainPhysicsHead``) is the encoder of the
+Huygens model without symmetry (``unet_huygens``, B without A): same fields and same
+initialization as ``PhysicsHead`` (``equi_unet.py``), with standard 1x1 convolutions.
 """
 
 from __future__ import annotations
 
+import math
+
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 from src.constants import N_CHANNELS
 
@@ -107,4 +114,79 @@ class UNet(nn.Module):
         self.head = nn.Conv2d(self.backbone.out_channels, 1, 1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.head(self.backbone(x))
+
+
+def _inverse_softplus(y: float) -> float:
+    return math.log(math.expm1(y))
+
+
+def _logit(p: float) -> float:
+    return math.log(p / (1.0 - p))
+
+
+class PlainPhysicsHead(nn.Module):
+    """Physical fields for the Huygens propagation, from standard features (B, C, H, W).
+
+    Same outputs and initialization as ``PhysicsHead`` (``equi_unet.py``): ``R`` (softplus),
+    ``w`` (2 channels (u, v), no bias), ``e`` (sigmoid) if ``extinction``, ``s`` (sigmoid) if
+    ``spot_ignition``; the ``R``, ``e``, ``s`` weights start at zero, so that these fields
+    start constant at ``r_init``, ``e_init``, ``s_init``.
+    """
+
+    def __init__(
+        self,
+        in_channels: int,
+        extinction: bool = False,
+        r_init: float = 0.1,
+        e_init: float = 0.1,
+        spot_ignition: bool = False,
+        s_init: float = 1e-3,
+    ) -> None:
+        super().__init__()
+        self.extinction = extinction
+        self.spot_ignition = spot_ignition
+        self.r_conv = nn.Conv2d(in_channels, 1, 1)
+        self.w_conv = nn.Conv2d(in_channels, 2, 1, bias=False)
+        nn.init.zeros_(self.r_conv.weight)
+        nn.init.constant_(self.r_conv.bias, _inverse_softplus(r_init))
+        if extinction:
+            self.e_conv = nn.Conv2d(in_channels, 1, 1)
+            nn.init.zeros_(self.e_conv.weight)
+            nn.init.constant_(self.e_conv.bias, _logit(e_init))
+        if spot_ignition:
+            self.s_conv = nn.Conv2d(in_channels, 1, 1)
+            nn.init.zeros_(self.s_conv.weight)
+            nn.init.constant_(self.s_conv.bias, _logit(s_init))
+
+    def forward(self, f: torch.Tensor) -> dict[str, torch.Tensor]:
+        fields = {"R": F.softplus(self.r_conv(f)), "w": self.w_conv(f)}
+        if self.extinction:
+            fields["e"] = torch.sigmoid(self.e_conv(f))
+        if self.spot_ignition:
+            fields["s"] = torch.sigmoid(self.s_conv(f))
+        return fields
+
+
+class UNetPhysicsEncoder(nn.Module):
+    """Encoder of model B alone: ``UNetBackbone`` + ``PlainPhysicsHead``.
+
+    ``forward(x)`` returns the dict of physical fields ``{"R", "w"[, "e"][, "s"]}``.
+    """
+
+    def __init__(
+        self,
+        in_channels: int = N_CHANNELS,
+        base_channels: int = 14,
+        depth: int = 4,
+        extinction: bool = False,
+        up_mode: str = "bilinear",
+        spot_ignition: bool = False,
+    ) -> None:
+        super().__init__()
+        self.backbone = UNetBackbone(in_channels, base_channels, depth, up_mode)
+        self.head = PlainPhysicsHead(self.backbone.out_channels, extinction,
+                                     spot_ignition=spot_ignition)
+
+    def forward(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         return self.head(self.backbone(x))

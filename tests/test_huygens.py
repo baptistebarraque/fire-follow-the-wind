@@ -136,3 +136,114 @@ def test_extinction_bounds() -> None:
     assert torch.allclose(m_no_ext, m_zero_ext, atol=1e-6)
     assert torch.allclose(m_full_ext, torch.zeros_like(m0), atol=1e-6)
 
+
+
+# --------------------------------------------------------------------------------------
+# Log-space outputs, spontaneous ignition, HuygensModel
+# --------------------------------------------------------------------------------------
+
+
+def _source(size: int = 15) -> torch.Tensor:
+    m0 = torch.zeros(1, 1, size, size)
+    m0[0, 0, size // 2, size // 2] = 1.0
+    return m0
+
+
+def test_zero_rate_keeps_initial_fire() -> None:
+    torch.manual_seed(3)
+    prop = HuygensPropagation(num_steps=8)
+    m0 = torch.rand(2, 1, 12, 12) * 0.9
+    R = torch.zeros(2, 1, 12, 12)
+    w = torch.randn(2, 2, 12, 12)
+    assert torch.allclose(prop(m0, R, w), m0, atol=1e-6)
+
+
+def test_logits_match_probabilities() -> None:
+    torch.manual_seed(4)
+    prop = HuygensPropagation(num_steps=5).double()
+    m0 = (torch.rand(2, 1, 12, 12, dtype=torch.float64) < 0.2).double()
+    R = torch.rand(2, 1, 12, 12, dtype=torch.float64) * 0.5
+    w = torch.randn(2, 2, 12, 12, dtype=torch.float64)
+    e = torch.rand(2, 1, 12, 12, dtype=torch.float64) * 0.5
+    s = torch.rand(2, 1, 12, 12, dtype=torch.float64) * 0.01
+    m = prop(m0, R, w, e=e, s=s)
+    logit = prop(m0, R, w, e=e, s=s, return_logits=True)
+    mid = (m > 1e-6) & (m < 1 - 1e-6)
+    assert mid.sum() > 50
+    assert torch.allclose(logit[mid], torch.logit(m[mid]), atol=1e-8)
+
+
+def test_tiny_probabilities_keep_a_gradient() -> None:
+    """float32, far from the source: m ~ 1e-10 used to round to 0 (zero gradient)."""
+    prop = HuygensPropagation(num_steps=8)
+    R = torch.full((1, 1, 15, 15), 0.01, requires_grad=True)
+    w = torch.zeros(1, 2, 15, 15)
+    m0 = _source()
+    m = prop(m0, R, w)
+    logit = prop(m0, R, w, return_logits=True)
+    far = (0, 0, 7, 13)  # 6 pixels east of the source
+    assert 0 < m[far].item() < 1e-8
+    assert -30 < logit[far].item() < -15
+    logit[far].backward()
+    assert R.grad.abs().sum() > 0 and torch.isfinite(R.grad).all()
+
+
+def test_out_of_reach_pixels_are_finite() -> None:
+    prop = HuygensPropagation(num_steps=2)
+    R = torch.full((1, 1, 15, 15), 0.3, requires_grad=True)
+    w = torch.randn(1, 2, 15, 15, requires_grad=True)
+    e = torch.full((1, 1, 15, 15), 0.2, requires_grad=True)
+    logit = prop(_source(), R, w, e=e, return_logits=True)
+    assert logit[0, 0, 0, 0].item() == -30.0  # 7 pixels away, 2 steps
+    logit.sum().backward()
+    for t in (R, w, e):
+        assert torch.isfinite(t.grad).all()
+
+
+def test_spontaneous_ignition() -> None:
+    torch.manual_seed(5)
+    prop = HuygensPropagation(num_steps=4)
+    m0, R, w = _source(), torch.full((1, 1, 15, 15), 0.2), torch.randn(1, 2, 15, 15)
+    e = torch.full((1, 1, 15, 15), 0.3)
+    m = prop(m0, R, w, e=e)
+    assert torch.allclose(prop(m0, R, w, e=e, s=torch.zeros_like(m0)), m, atol=1e-7)
+    s = torch.full_like(m0, 0.05)
+    m_s = prop(m0, R, w, e=e, s=s)
+    assert torch.allclose(m_s, 1 - (1 - m) * (1 - s), atol=1e-6)
+    assert m_s[0, 0, 0, 0] > 0.04  # out of reach of the front, lit by s alone
+
+
+class _ConstantEncoder(torch.nn.Module):
+    """R = 0, w = 0, e = 0: the model must return the initial fire."""
+
+    def forward(self, x: torch.Tensor) -> dict:
+        b, _, h, w = x.shape
+        z = torch.zeros(b, 1, h, w)
+        return {"R": z, "w": torch.zeros(b, 2, h, w), "e": z}
+
+
+def test_model_reads_initial_fire_from_prev_fire_channel() -> None:
+    from src.constants import N_CHANNELS, PREV_FIRE_IDX
+    from src.models.huygens import HuygensModel
+
+    x = torch.randn(2, N_CHANNELS, 16, 16)
+    x[:, PREV_FIRE_IDX] = (torch.rand(2, 16, 16) < 0.2).float()
+    model = HuygensModel(_ConstantEncoder(), num_steps=4)
+    logit = model(x)
+    assert logit.shape == (2, 1, 16, 16)
+    assert torch.equal(logit[:, 0] > 0, x[:, PREV_FIRE_IDX] > 0.5)
+    fields = model.physical_fields(x)
+    assert set(fields) == {"R", "w", "e", "m0", "m"}
+    assert torch.equal(fields["m0"], x[:, PREV_FIRE_IDX : PREV_FIRE_IDX + 1])
+
+
+@pytest.mark.parametrize("name", ["unet_huygens", "equi_huygens"])
+def test_build_huygens_models(name) -> None:
+    from src.models import build_model
+
+    model = build_model({"model": {"name": name, "base_channels": 2, "K": 3,
+                                   "spot_ignition": True}})
+    assert model.propagation.num_steps == 3
+    fields = model.physical_fields(torch.randn(1, 12, 64, 64))
+    assert {"R", "w", "e", "s"} <= set(fields)  # extinction on by default
+    assert torch.allclose(fields["R"], torch.full_like(fields["R"], 0.1), atol=1e-6)

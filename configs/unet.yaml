@@ -1,0 +1,3 @@
+# Baseline U-Net.
+name: unet
+model: {name: unet}

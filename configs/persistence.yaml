@@ -1,0 +1,3 @@
+# Baseline: tomorrow's fire = today's fire. Nothing to train: evaluation only.
+name: persistence
+model: {name: persistence}

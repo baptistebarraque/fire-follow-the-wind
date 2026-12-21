@@ -28,7 +28,11 @@ def masked_auc_pr(
     target: torch.Tensor,
     mask: Optional[torch.Tensor] = None,
 ) -> float:
-    """Compute exact Area Under Precision-Recall Curve on valid pixels."""
+    """Compute exact Area Under Precision-Recall Curve on valid pixels.
+
+    Step-wise average precision, as ``sklearn.metrics.average_precision_score``: precision
+    and recall are taken at each distinct probability, so tied pixels count as one block
+    (the result does not depend on how the sort orders them)."""
     valid = _valid_mask(target, mask)
     p = probs[valid].detach().float().reshape(-1)
     y = (target[valid] > 0.5).detach().long().reshape(-1)
@@ -38,7 +42,7 @@ def masked_auc_pr(
         return 0.0
 
     # Sort predictions descending
-    order = torch.argsort(p, descending=True)
+    p_sorted, order = torch.sort(p, descending=True)
     y_sorted = y[order].float()
 
     tp = torch.cumsum(y_sorted, dim=0)
@@ -46,7 +50,12 @@ def masked_auc_pr(
     precision = tp / ranks
     recall = tp / float(n_pos)
 
-    # Standard step-wise average precision: sum_{k: y_k=1} P_k * (R_k - R_{k-1})
+    # One operating point per distinct probability: the end of each block of ties.
+    end_of_group = torch.ones_like(p_sorted, dtype=torch.bool)
+    end_of_group[:-1] = p_sorted[:-1] > p_sorted[1:]
+    precision, recall = precision[end_of_group], recall[end_of_group]
+
+    # Standard step-wise average precision: sum_k P_k * (R_k - R_{k-1})
     recall_prev = torch.cat([torch.zeros(1, device=p.device), recall[:-1]])
     ap = torch.sum((recall - recall_prev) * precision)
     return float(ap.item())
@@ -73,6 +82,50 @@ def masked_f1_iou(
     f1 = (2.0 * tp) / (2.0 * tp + fp + fn) if (2.0 * tp + fp + fn) > 0 else 0.0
     iou = tp / (tp + fp + fn) if (tp + fp + fn) > 0 else 0.0
     return f1, iou
+
+
+def best_threshold(
+    probs: torch.Tensor,
+    target: torch.Tensor,
+    mask: Optional[torch.Tensor] = None,
+) -> float:
+    """Probability threshold maximizing F1 on valid pixels (to be tuned on validation).
+
+    Exact: every distinct probability is a candidate. A pixel is predicted on fire when
+    ``probs >= threshold``, as in ``masked_f1_iou``. Returns 0.5 when there is no valid
+    fire pixel.
+    """
+    valid = _valid_mask(target, mask)
+    p = probs[valid].detach().float().reshape(-1)
+    y = (target[valid] > 0.5).detach().float().reshape(-1)
+    n_pos = float(y.sum().item())
+    if n_pos == 0 or p.numel() == 0:
+        return 0.5
+
+    p_sorted, order = torch.sort(p, descending=True)
+    tp = torch.cumsum(y[order], dim=0)
+    n_pred = torch.arange(1, p.numel() + 1, device=p.device, dtype=torch.float32)
+    f1 = 2.0 * tp / (n_pred + n_pos)
+    # Only cut at the end of a group of equal probabilities: ">= threshold" keeps all ties.
+    end_of_group = torch.ones_like(p_sorted, dtype=torch.bool)
+    end_of_group[:-1] = p_sorted[:-1] > p_sorted[1:]
+    f1 = torch.where(end_of_group, f1, torch.full_like(f1, -1.0))
+    return float(p_sorted[torch.argmax(f1)].item())
+
+
+def masked_brier(
+    probs: torch.Tensor,
+    target: torch.Tensor,
+    mask: Optional[torch.Tensor] = None,
+) -> float:
+    """Brier score on valid pixels: mean of (p - y)^2. A proper scoring rule: it rewards
+    both ranking and calibration, without the binning of the ECE."""
+    valid = _valid_mask(target, mask)
+    p = probs[valid].detach().double().reshape(-1)
+    y = (target[valid] > 0.5).detach().double().reshape(-1)
+    if p.numel() == 0:
+        return 0.0
+    return float(((p - y) ** 2).mean().item())
 
 
 def masked_ece(
@@ -111,6 +164,7 @@ def compute_metrics(
     mask: Optional[torch.Tensor] = None,
     prev_fire: Optional[torch.Tensor] = None,
     threshold: float = 0.5,
+    prev_valid: Optional[torch.Tensor] = None,
 ) -> Dict[str, float]:
     """Compute all masked metrics (and changing-pixel metrics if prev_fire is given).
 
@@ -119,24 +173,37 @@ def compute_metrics(
         target: Ground-truth fire mask (with -1 for invalid pixels).
         mask: Optional boolean mask of valid pixels.
         prev_fire: Optional day-J fire mask; if provided, also computes metrics
-            restricted to pixels where (prev_fire > 0.5) != (target > 0.5).
+            restricted to pixels where (prev_fire > 0.5) != (target > 0.5) (``changed_*``:
+            ignitions against extinctions), and the AUC-PR restricted to the pixels not
+            burning on day J (``ignition_auc_pr``: where does the fire go? Persistence
+            gets the ignition rate, the floor).
         threshold: Probability threshold for F1 and IoU.
+        prev_valid: Optional boolean mask, False where the day-J fire is unknown: such
+            pixels are left out of the changing-pixel and ignition metrics.
+
+    Also returns ``brier`` and the calibration in the large: ``mean_prob`` (mean predicted
+    probability) against ``fire_rate`` (fraction of valid pixels on fire).
     """
     probs = torch.sigmoid(logits)
     auc_pr = masked_auc_pr(probs, target, mask)
     f1, iou = masked_f1_iou(probs, target, mask, threshold=threshold)
     ece = masked_ece(probs, target, mask)
+    valid = _valid_mask(target, mask)
 
     results: Dict[str, float] = {
         "auc_pr": auc_pr,
         "f1": f1,
         "iou": iou,
         "ece": ece,
+        "brier": masked_brier(probs, target, mask),
+        "mean_prob": float(probs[valid].double().mean().item()) if valid.any() else 0.0,
+        "fire_rate": float((target[valid] > 0.5).double().mean().item()) if valid.any() else 0.0,
     }
 
     if prev_fire is not None:
-        valid = _valid_mask(target, mask)
-        changed = valid & ((prev_fire > 0.5) != (target > 0.5))
+        known = valid if prev_valid is None else valid & prev_valid.bool()
+        changed = known & ((prev_fire > 0.5) != (target > 0.5))
+        results["ignition_auc_pr"] = masked_auc_pr(probs, target, known & (prev_fire <= 0.5))
         results["changed_auc_pr"] = masked_auc_pr(probs, target, changed)
         c_f1, c_iou = masked_f1_iou(probs, target, changed, threshold=threshold)
         results["changed_f1"] = c_f1
