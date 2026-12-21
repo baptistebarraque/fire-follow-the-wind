@@ -349,6 +349,42 @@ def _fmt(value):
     return round(value, 6) if isinstance(value, float) else value
 
 
+def results_row(
+    cfg: dict, run_name: str, n_params: int, best_epoch: int, split: str, metrics: dict
+) -> dict:
+    """One line of the results CSV (``CSV_COLUMNS``) from the run config and the output of
+    ``evaluate`` on ``split``. Shared with ``evaluate.py`` (test split)."""
+    m = cfg["model"]
+    row = {
+        "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "run_name": run_name,
+        "model": m["name"],
+        "seed": cfg["seed"],
+        "fraction": cfg["data"]["fraction"],
+        "augment_d4": cfg["data"]["augment_d4"],
+        "K": m["K"],
+        "extinction": m["extinction"],
+        "spot_ignition": m["spot_ignition"],
+        "loss": loss_tag(cfg["loss"]),
+        "n_params": n_params,
+        "best_epoch": best_epoch,
+        "split": split,
+        "threshold": metrics["threshold"],
+        "auc_pr": metrics["auc_pr"],
+        "f1": metrics["f1"],
+        "iou": metrics["iou"],
+        "ece": metrics["ece"],
+        "auc_pr_changed": metrics["changed_auc_pr"],
+        "f1_changed": metrics["changed_f1"],
+        "iou_changed": metrics["changed_iou"],
+        "auc_pr_ignition": metrics["ignition_auc_pr"],
+        "brier": metrics["brier"],
+        "mean_prob": metrics["mean_prob"],
+        "fire_rate": metrics["fire_rate"],
+    }
+    return {k: _fmt(v) for k, v in row.items()}
+
+
 # --------------------------------------------------------------------------------------
 # One run
 # --------------------------------------------------------------------------------------
@@ -424,35 +460,7 @@ def run(cfg: dict, dry_run: bool = False) -> dict:
                 torch.save({**ckpt, "model": model.state_dict(), "epoch": epoch, "val": val},
                            run_dir / "best.pt")
 
-    m = cfg["model"]
-    row = {
-        "timestamp": datetime.now().isoformat(timespec="seconds"),
-        "run_name": run_name,
-        "model": m["name"],
-        "seed": cfg["seed"],
-        "fraction": cfg["data"]["fraction"],
-        "augment_d4": cfg["data"]["augment_d4"],
-        "K": m["K"],
-        "extinction": m["extinction"],
-        "spot_ignition": m["spot_ignition"],
-        "loss": loss_tag(cfg["loss"]),
-        "n_params": n_params,
-        "best_epoch": best_epoch,
-        "split": "val",
-        "threshold": best["threshold"],
-        "auc_pr": best["auc_pr"],
-        "f1": best["f1"],
-        "iou": best["iou"],
-        "ece": best["ece"],
-        "auc_pr_changed": best["changed_auc_pr"],
-        "f1_changed": best["changed_f1"],
-        "iou_changed": best["changed_iou"],
-        "auc_pr_ignition": best["ignition_auc_pr"],
-        "brier": best["brier"],
-        "mean_prob": best["mean_prob"],
-        "fire_rate": best["fire_rate"],
-    }
-    row = {k: _fmt(v) for k, v in row.items()}
+    row = results_row(cfg, run_name, n_params, best_epoch, "val", best)
     print(f"  best epoch {best_epoch}: auc_pr {row['auc_pr']}, f1 {row['f1']}, "
           f"iou {row['iou']}, ignition auc_pr {row['auc_pr_ignition']}")
     if not dry_run:
