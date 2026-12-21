@@ -80,6 +80,13 @@ Each run writes `runs/<run_name>/` (`config.yaml`, `history.csv`, `best.pt`) and
 line to `results/metrics.csv`. The best epoch is chosen on the validation AUC-PR, and the F1
 threshold is tuned on validation.
 
+**Loss.** Every model is trained with the masked BCE, `pos_weight = 3` (the default of
+`configs/base.yaml`). It was chosen by the loss comparison (`configs/loss_comparison.yaml`,
+results in `results/loss_comparison.csv`, figures from `scripts/plot_loss_comparison.py`).
+All six losses rank the pixels equally well, within seed noise. BCE `pos_weight = 3` has the
+best mean, by far the smallest seed variance, and a calibration that the focal losses and
+`pos_weight = 10` do not reach. Details: SPEC §5.4.
+
 ## Tests
 
 ```bash

@@ -151,6 +151,24 @@ $$m_{k+1}(x) = 1 - \big(1 - m_k(x)\big) \prod_{d \in \mathcal{N}_8} \big(1 - m_k
 
 BCE masquée, avec pondération de la classe positive (`pos_weight`) ou perte focale. Les comparaisons doivent utiliser la même perte pour tous les modèles.
 
+**Choix retenu (21 déc. 2026) : BCE masquée, `pos_weight = 3`, pour tous les modèles** (valeur par défaut de `configs/base.yaml`).
+
+Comparaison faite sur le U-Net de référence, avec 25 % des données d'entraînement, 30 epochs et 3 graines, mesurée sur la validation (`configs/loss_comparison.yaml`). Six pertes ont été testées : BCE avec `pos_weight` ∈ {1, 3, 10}, et focale avec γ = 2 et α ∈ {0,25 ; 0,5 ; 0,75}. Résultats : `results/loss_comparison.csv`. Figures : `results/figures/loss_comparison_*.png` (`scripts/plot_loss_comparison.py`).
+
+* **Classement des pixels : pas de différence significative.** L'AUC-PR va de 0,283 à 0,294 ; l'écart entre pertes est de l'ordre du bruit entre graines (test t apparié : p ≥ 0,06). BCE w=3 a la meilleure moyenne (AUC-PR 0,294, AUC-PR ignition 0,251) et de loin la plus faible variance entre graines (écart-type 0,002, contre 0,006 à 0,010 pour les autres).
+* **`pos_weight` déplace l'échelle des probabilités, pas le classement.** Le seuil F1 optimal suit le décalage théorique de log(w) sur le logit ; le F1 reste le même (0,361–0,362).
+* **La calibration départage.**
+  * La perte focale surestime le feu d'un facteur 6 à 9 (ECE 0,07–0,11), et BCE w=10 d'un facteur 4.
+  * Ces trois pertes et la focale α = 0,5 ne font pas mieux que la persistance en score de Brier (0,0184).
+  * BCE w=3 reste bien calibrée (Brier 0,0125, ECE 0,010) et converge plus vite que w=1.
+* **Face à la persistance,** BCE w=3 multiplie par 4,9 l'AUC-PR (0,294 contre 0,060), par 22 l'AUC-PR ignition (0,251 contre 0,011, le niveau du hasard) et par 1,7 le F1 (0,362 contre 0,217).
+* **Alternative si l'usage probabiliste prime :** BCE w=1, la mieux calibrée (ECE 0,003), à AUC-PR égale aux erreurs près.
+
+**Remarque sur les métriques « pixels qui changent » (§5.3).** Sur ces pixels, brûler au jour J équivaut exactement à s'éteindre au jour J+1. Un modèle qui s'appuie, à juste titre, sur le feu du jour J y est donc poussé sous le niveau du hasard.
+* Ce niveau, la part d'ignitions parmi ces pixels, vaut 0,603 sur la validation ; c'est le score de la persistance (0,605).
+* Tous les U-Net obtiennent 0,49 à 0,53.
+* Il faut donc lire cette AUC-PR par rapport à ce plancher. L'AUC-PR sur les pixels qui ne brûlent pas au jour J (`auc_pr_ignition`) mesure plus proprement l'apport au-delà de la persistance.
+
 ---
 
 ## 6. Structure du dépôt
