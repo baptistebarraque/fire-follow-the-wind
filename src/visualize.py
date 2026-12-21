@@ -256,7 +256,7 @@ def series_style(keys: list[tuple]) -> dict[tuple, tuple[str, str, str]]:
         try:
             color, marker = next(extra)
         except StopIteration:
-            raise ValueError("more than 8 series: filter the CSV or split the figure")
+            raise ValueError("more than 8 series: filter the CSV or split the figure") from None
         styles[key] = (label, color, marker)
     return styles
 
@@ -395,7 +395,7 @@ def figure_data_curves(csv_path: str | Path, out: str | Path, loss: str | None =
     keys = list(curve_stats(rows, metrics[0]))
     styles = series_style(keys)
     fig, axes = plt.subplots(1, len(metrics) + 1, figsize=(5.2 * (len(metrics) + 1), 4.6))
-    for ax, metric in zip(axes, metrics):
+    for ax, metric in zip(axes, metrics, strict=False):
         plot_data_curves(rows, metric, ax, styles)
     plot_gain_curves(rows, metrics[0], axes[-1], styles)
     handles = [Line2D([], [], color=c, marker=m, linewidth=2, markeredgecolor="white",
@@ -518,7 +518,7 @@ def figure_fields(run_dir: str | Path, out: str | Path | None = None, split: str
     if huygens:
         titles.append("learned R(x), w(x) (arrows), elevation")
     titles.append("predicted probability")
-    for ax, title in zip(axes[0], titles):
+    for ax, title in zip(axes[0], titles, strict=True):
         ax.set_title(title, fontsize=9, color=COLORS["text"], loc="left")
     if huygens:
         fig.colorbar(im_r, ax=axes[:, 1], shrink=0.6, label="R (spread rate)")
