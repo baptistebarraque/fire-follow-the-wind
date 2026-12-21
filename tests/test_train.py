@@ -14,6 +14,7 @@ from src.train import (
     build_config,
     dotted_to_nested,
     expand_ablation,
+    find_finished_run,
     load_yaml,
     loss_tag,
     main,
@@ -212,3 +213,63 @@ def test_huygens_models_train(tmp_path, name) -> None:
     assert row["model"] == name and row["K"] == 4
     assert row["extinction"] is True and row["spot_ignition"] is False
     assert row["n_params"] > 0 and 0.0 <= row["auc_pr"] <= 1.0
+
+
+# ---- --skip-done -------------------------------------------------------------------------
+
+
+def _skip_ablation(tmp_path, *extra: str) -> list[dict]:
+    """A 2-run sweep (dummy model, fake data, seeds 0 and 1) with outputs in tmp_path."""
+    ablation = tmp_path / "abl.yaml"
+    ablation.write_text(f"configs: [{(CONFIGS / 'dummy.yaml').as_posix()}]\n"
+                        "grid:\n  seed: [0, 1]\n", encoding="utf-8")
+    return main(["--ablation", str(ablation),
+                 "--override", f"out.dir={(tmp_path / 'runs').as_posix()}",
+                 "--override", f"out.metrics_csv={(tmp_path / 'metrics.csv').as_posix()}",
+                 "--override", "data.fake_n=8", *extra])
+
+
+def test_skip_done_skips_finished_runs(tmp_path) -> None:
+    first = _skip_ablation(tmp_path)
+    again = _skip_ablation(tmp_path, "--skip-done",
+                           "--override", "train.device=cpu")  # result-independent key
+    assert [r["run_name"] for r in again] == [r["run_name"] for r in first]
+    assert len(_read_csv(tmp_path / "metrics.csv")) == 2  # nothing re-run
+    assert len(list((tmp_path / "runs").iterdir())) == 2
+
+
+def test_skip_done_reruns_when_the_config_differs(tmp_path) -> None:
+    _skip_ablation(tmp_path)
+    again = _skip_ablation(tmp_path, "--skip-done", "--override", "train.lr=0.01")
+    assert len(_read_csv(tmp_path / "metrics.csv")) == 4
+    assert all(isinstance(r["best_epoch"], int) for r in again)  # fresh rows from run()
+
+
+def test_skip_done_reruns_an_interrupted_run(tmp_path) -> None:
+    first = _skip_ablation(tmp_path)
+    # Simulate an interruption of the seed-1 run: its CSV line was never written.
+    csv_path = tmp_path / "metrics.csv"
+    lines = csv_path.read_text(encoding="utf-8").splitlines(keepends=True)
+    csv_path.write_text("".join(lines[:2]), encoding="utf-8")
+    again = _skip_ablation(tmp_path, "--skip-done")
+    assert again[0]["run_name"] == first[0]["run_name"]  # seed 0: skipped
+    assert again[1]["run_name"] != first[1]["run_name"]  # seed 1: run again
+    assert [r["seed"] for r in _read_csv(csv_path)] == ["0", "1"]
+
+
+def test_find_finished_run_needs_the_run_folder(tmp_path) -> None:
+    cfg = _fast_cfg(tmp_path, train={"epochs": 1})
+    assert find_finished_run(cfg) is None  # no CSV yet
+    row = run(cfg)
+    assert find_finished_run(cfg)["run_name"] == row["run_name"]
+    other_machine = merge(cfg, {"data": {"dir": "/elsewhere", "in_memory": True},
+                                "train": {"num_workers": 4}})
+    assert find_finished_run(other_machine)["run_name"] == row["run_name"]
+    assert find_finished_run(merge(cfg, {"seed": 1})) is None
+    (tmp_path / "runs" / row["run_name"] / "config.yaml").unlink()
+    assert find_finished_run(cfg) is None
+
+
+def test_skip_done_with_dry_run_is_refused(tmp_path) -> None:
+    with pytest.raises(SystemExit):
+        main(["--config", str(CONFIGS / "dummy.yaml"), "--dry-run", "--skip-done"])

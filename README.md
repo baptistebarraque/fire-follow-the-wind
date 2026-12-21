@@ -74,7 +74,14 @@ python src/train.py --config configs/unet.yaml
 python src/train.py --config configs/unet.yaml --override loss.name=focal --override seed=1
 python src/train.py --ablation configs/loss_comparison.yaml    # choice of the loss
 python src/train.py --ablation configs/ablation.yaml           # models x fractions x seeds
+python src/train.py --ablation configs/ablation.yaml --skip-done   # resume: skip finished runs
 ```
+
+`--skip-done` skips every run already finished with the same config. A run counts as
+finished when its line is in `out.metrics_csv` and its `config.yaml` is in `out.dir`, so
+keep the CSV and the `runs/` folder together. Paths, device, workers and `in_memory` do
+not count, so a run done locally is recognized on a GPU server. An interrupted run starts
+again from epoch 1.
 
 Each run writes `runs/<run_name>/` (`config.yaml`, `history.csv`, `best.pt`) and appends one
 line to `results/metrics.csv`. The best epoch is chosen on the validation AUC-PR, and the F1
