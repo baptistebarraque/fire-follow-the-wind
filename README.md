@@ -74,11 +74,46 @@ python src/train.py --config configs/unet.yaml
 python src/train.py --config configs/unet.yaml --override loss.name=focal --override seed=1
 python src/train.py --ablation configs/loss_comparison.yaml    # choice of the loss
 python src/train.py --ablation configs/ablation.yaml           # models x fractions x seeds
+python src/train.py --ablation configs/ablation.yaml --skip-done   # resume: skip finished runs
 ```
+
+`--skip-done` skips every run already finished with the same config. A run counts as
+finished when its line is in `out.metrics_csv` and its `config.yaml` is in `out.dir`, so
+keep the CSV and the `runs/` folder together. Paths, device, workers and `in_memory` do
+not count, so a run done locally is recognized on a GPU server. An interrupted run starts
+again from epoch 1.
 
 Each run writes `runs/<run_name>/` (`config.yaml`, `history.csv`, `best.pt`) and appends one
 line to `results/metrics.csv`. The best epoch is chosen on the validation AUC-PR, and the F1
 threshold is tuned on validation.
+
+**Loss.** Every model is trained with the masked BCE, `pos_weight = 3` (the default of
+`configs/base.yaml`). It was chosen by the loss comparison (`configs/loss_comparison.yaml`,
+results in `results/loss_comparison.csv`, figures from `scripts/plot_loss_comparison.py`).
+All six losses rank the pixels equally well, within seed noise. BCE `pos_weight = 3` has the
+best mean, by far the smallest seed variance, and a calibration that the focal losses and
+`pos_weight = 10` do not reach. Details: SPEC §5.4.
+
+## Evaluation and figures
+
+```bash
+python src/evaluate.py "runs/unet_bce-w3.0_*"                      # test split -> results/test_metrics.csv
+python src/evaluate.py runs/<run_name> --equivariance-test         # + D4 test -> results/equivariance.csv
+python src/evaluate.py --config configs/equi.yaml --equivariance-test --double   # untrained model
+python src/visualize.py curves                                     # results/figures/data_curves_val.png
+python src/visualize.py curves --csv results/test_metrics.csv --split test
+python src/visualize.py fields runs/<run_name>                     # results/figures/fields_<run>_test.png
+```
+
+`evaluate.py` scores the best checkpoint of each run on the test split at the F1 threshold
+tuned on validation (nothing is tuned on the test split). The equivariance test measures
+`|P(model(g.x)) - g.P(model(x))|` over the 8 elements of D4. It is about 1e-7 in float32
+(1e-15 in float64) for `equi` and `equi_huygens`, and not zero for the U-Net, even
+trained with D4 augmentation. Quote the run patterns: they are expanded by the script,
+also under Windows. `visualize.py curves` plots a metric against the training fraction, one
+line per model (mean and min-max over seeds), with the gain over the U-Net at the same
+seed. `visualize.py fields` shows, for distinct fires of the split: the input, R(x) and
+w(x) for a Huygens model, and the predicted probability.
 
 ## Tests
 

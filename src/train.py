@@ -28,6 +28,14 @@ Usage (from the repository root)::
 
 ``--dry-run``: 1 epoch of 2 training batches and 1 validation batch, on CPU, with
 ``FakeDataset`` if the processed data is missing; nothing is appended to the metrics CSV.
+
+``--skip-done``: resume an interrupted sweep (e.g. a GPU session cut off). A run is skipped
+when a finished run has the same config, up to the keys that do not change the results
+(paths, device, workers: ``RESULT_INDEPENDENT_KEYS``). A run is finished when its line is
+in ``out.metrics_csv`` and its ``config.yaml`` is in ``out.dir``, so keep both together.
+An interrupted run (no line yet) starts again from epoch 1 in a new folder::
+
+    python src/train.py --ablation configs/ablation.yaml --skip-done
 """
 
 from __future__ import annotations
@@ -349,6 +357,87 @@ def _fmt(value):
     return round(value, 6) if isinstance(value, float) else value
 
 
+def results_row(
+    cfg: dict, run_name: str, n_params: int, best_epoch: int, split: str, metrics: dict
+) -> dict:
+    """One line of the results CSV (``CSV_COLUMNS``) from the run config and the output of
+    ``evaluate`` on ``split``. Shared with ``evaluate.py`` (test split)."""
+    m = cfg["model"]
+    row = {
+        "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "run_name": run_name,
+        "model": m["name"],
+        "seed": cfg["seed"],
+        "fraction": cfg["data"]["fraction"],
+        "augment_d4": cfg["data"]["augment_d4"],
+        "K": m["K"],
+        "extinction": m["extinction"],
+        "spot_ignition": m["spot_ignition"],
+        "loss": loss_tag(cfg["loss"]),
+        "n_params": n_params,
+        "best_epoch": best_epoch,
+        "split": split,
+        "threshold": metrics["threshold"],
+        "auc_pr": metrics["auc_pr"],
+        "f1": metrics["f1"],
+        "iou": metrics["iou"],
+        "ece": metrics["ece"],
+        "auc_pr_changed": metrics["changed_auc_pr"],
+        "f1_changed": metrics["changed_f1"],
+        "iou_changed": metrics["changed_iou"],
+        "auc_pr_ignition": metrics["ignition_auc_pr"],
+        "brier": metrics["brier"],
+        "mean_prob": metrics["mean_prob"],
+        "fire_rate": metrics["fire_rate"],
+    }
+    return {k: _fmt(v) for k, v in row.items()}
+
+
+# --------------------------------------------------------------------------------------
+# Finished runs (--skip-done)
+# --------------------------------------------------------------------------------------
+
+# Config keys that do not change the results of a run: ignored when looking for a finished
+# run, so that a run done on one machine (paths, device, workers) is found on another.
+RESULT_INDEPENDENT_KEYS = [
+    ("run_name",), ("data", "dir"), ("data", "in_memory"), ("train", "device"),
+    ("train", "num_workers"), ("out", "dir"), ("out", "metrics_csv"),
+]
+
+
+def comparable_config(cfg: dict) -> dict:
+    """Copy of ``cfg`` without ``RESULT_INDEPENDENT_KEYS``."""
+    out = copy.deepcopy(cfg)
+    for *parents, leaf in RESULT_INDEPENDENT_KEYS:
+        d = out
+        for p in parents:
+            d = d.get(p, {})
+        d.pop(leaf, None)
+    return out
+
+
+def find_finished_run(cfg: dict) -> dict | None:
+    """The results row (``out.metrics_csv``, split ``val``) of a finished run with the
+    same config as ``cfg`` up to ``RESULT_INDEPENDENT_KEYS``, or ``None``.
+
+    A run is finished when its line is in the metrics CSV (written at the very end of
+    ``run``) **and** its folder ``<out.dir>/<run_name>/config.yaml`` matches ``cfg``: an
+    interrupted run (folder without CSV line) is not finished, and a CSV line whose folder
+    is missing cannot be matched. With several matches, the last line of the CSV wins."""
+    csv_path = resolve_path(cfg["out"]["metrics_csv"])
+    if not csv_path.exists():
+        return None
+    with open(csv_path, newline="", encoding="utf-8") as f:
+        rows = [r for r in csv.DictReader(f) if r.get("split") == "val"]
+    out_dir = resolve_path(cfg["out"]["dir"])
+    target = comparable_config(cfg)
+    for row in reversed(rows):
+        path = out_dir / row["run_name"] / "config.yaml"
+        if path.exists() and comparable_config(load_yaml(path)) == target:
+            return row
+    return None
+
+
 # --------------------------------------------------------------------------------------
 # One run
 # --------------------------------------------------------------------------------------
@@ -424,35 +513,7 @@ def run(cfg: dict, dry_run: bool = False) -> dict:
                 torch.save({**ckpt, "model": model.state_dict(), "epoch": epoch, "val": val},
                            run_dir / "best.pt")
 
-    m = cfg["model"]
-    row = {
-        "timestamp": datetime.now().isoformat(timespec="seconds"),
-        "run_name": run_name,
-        "model": m["name"],
-        "seed": cfg["seed"],
-        "fraction": cfg["data"]["fraction"],
-        "augment_d4": cfg["data"]["augment_d4"],
-        "K": m["K"],
-        "extinction": m["extinction"],
-        "spot_ignition": m["spot_ignition"],
-        "loss": loss_tag(cfg["loss"]),
-        "n_params": n_params,
-        "best_epoch": best_epoch,
-        "split": "val",
-        "threshold": best["threshold"],
-        "auc_pr": best["auc_pr"],
-        "f1": best["f1"],
-        "iou": best["iou"],
-        "ece": best["ece"],
-        "auc_pr_changed": best["changed_auc_pr"],
-        "f1_changed": best["changed_f1"],
-        "iou_changed": best["changed_iou"],
-        "auc_pr_ignition": best["ignition_auc_pr"],
-        "brier": best["brier"],
-        "mean_prob": best["mean_prob"],
-        "fire_rate": best["fire_rate"],
-    }
-    row = {k: _fmt(v) for k, v in row.items()}
+    row = results_row(cfg, run_name, n_params, best_epoch, "val", best)
     print(f"  best epoch {best_epoch}: auc_pr {row['auc_pr']}, f1 {row['f1']}, "
           f"iou {row['iou']}, ignition auc_pr {row['auc_pr_ignition']}")
     if not dry_run:
@@ -474,7 +535,12 @@ def main(argv: list[str] | None = None) -> list[dict]:
                    help="dotted config key, e.g. train.lr=1e-4 (repeatable)")
     p.add_argument("--dry-run", action="store_true",
                    help="2 training batches, 1 validation batch, CPU, no metrics CSV")
+    p.add_argument("--skip-done", action="store_true",
+                   help="skip the runs already finished (same config, line in the metrics "
+                        "CSV): resumes an interrupted ablation")
     args = p.parse_args(argv)
+    if args.skip_done and args.dry_run:
+        p.error("--skip-done has no effect with --dry-run (it writes no metrics CSV)")
 
     cli = parse_overrides(args.override)
     if args.config is not None:
@@ -484,10 +550,20 @@ def main(argv: list[str] | None = None) -> list[dict]:
     # Build every config before the first run: a typo fails now, not after hours.
     cfgs = [build_config(c, dotted_to_nested(flat), cli) for c, flat in runs]
 
+    done = [find_finished_run(cfg) if args.skip_done else None for cfg in cfgs]
+    if args.skip_done:
+        n_done = sum(d is not None for d in done)
+        print(f"--skip-done: {n_done}/{len(cfgs)} runs already finished, "
+              f"{len(cfgs) - n_done} to run")
+
     rows = []
-    for i, cfg in enumerate(cfgs, 1):
+    for i, (cfg, row) in enumerate(zip(cfgs, done), 1):
         if len(cfgs) > 1:
             print(f"\n=== run {i}/{len(cfgs)} ===")
+        if row is not None:
+            print(f"skipped: finished as {row['run_name']} (auc_pr {row['auc_pr']})")
+            rows.append(row)
+            continue
         rows.append(run(cfg, dry_run=args.dry_run))
     return rows
 

@@ -24,6 +24,7 @@ model:
   kappa: 1.0          # Huygens: anisotropy strength (fixed, |w| is learned)
 
 loss:
+  # Chosen loss for every model: BCE, pos_weight 3 (loss comparison of 21 Dec., SPEC §5.4).
   name: bce           # bce | focal; only the parameters of the selected loss are used
   pos_weight: 3.0     # bce
   gamma: 2.0          # focal
