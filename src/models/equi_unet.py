@@ -138,11 +138,15 @@ class LogitHead(nn.Module):
 
     (B, C, 8, H, W) -> (B, 1, H, W). The output is an invariant scalar field: it transforms
     with ``d4.transform_spatial`` (same as the target mask).
+
+    ``bias_init``: initial bias of the output field, shared by its 8 sub-channels, hence
+    added as is to the logit (the mean over the group keeps it).
     """
 
-    def __init__(self, in_channels: int) -> None:
+    def __init__(self, in_channels: int, bias_init: float = 0.0) -> None:
         super().__init__()
         self.conv = GroupConv(in_channels, 1, 1)
+        nn.init.constant_(self.conv.bias, bias_init)
         self.pool = GroupPool("mean")
 
     def forward(self, f: torch.Tensor) -> torch.Tensor:
@@ -221,6 +225,7 @@ class EquiUNet(nn.Module):
     """Model A: ``EquiBackbone`` + ``LogitHead``. (B, 12, H, W) -> logit (B, 1, H, W).
 
     Equivariance: ``model(apply_d4(x, g)) == apply_d4_target(model(x), g)``.
+    ``bias_init``: initial bias of the logit, as in ``UNet``.
     """
 
     def __init__(
@@ -230,10 +235,11 @@ class EquiUNet(nn.Module):
         depth: int = 4,
         vector_idx: tuple[int, int] | None = VECTOR_IDX,
         up_mode: str = "bilinear",
+        bias_init: float = 0.0,
     ) -> None:
         super().__init__()
         self.backbone = EquiBackbone(in_channels, base_channels, depth, vector_idx, up_mode)
-        self.head = LogitHead(self.backbone.out_channels)
+        self.head = LogitHead(self.backbone.out_channels, bias_init)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.head(self.backbone(x))

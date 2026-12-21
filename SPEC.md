@@ -136,6 +136,7 @@ $$m_{k+1}(x) = 1 - \big(1 - m_k(x)\big) \prod_{d \in \mathcal{N}_8} \big(1 - m_k
 ### 5.2 Ablations
 
 * **Fraction de données :** 10 %, 25 %, 100 % du jeu d'entraînement × 3 graines aléatoires. Hypothèse : l'écart en faveur de A et B grandit quand les données manquent.
+* **Budget d'entraînement :** 30 epochs, portées à au moins 1740 pas d'optimisation (`train.min_steps`), soit 76 epochs à 10 % : sinon les petites fractions seraient comparées avant convergence (meilleure epoch entre 22 et 30 sur 30 dès 25 % dans la comparaison des pertes). AdamW, taux d'apprentissage 1e-3 décroissant en cosinus jusqu'à 0 au fil des pas. Biais initial de la tête de `unet` et `equi` à −3,4, la meilleure prédiction constante pour la perte (taux de feu de 1,1 % sur l'entraînement), comme les modèles Huygens qui partent déjà calibrés.
 * **Module B :** K ∈ {4, 8, 16} ; avec et sans extinction.
 * **Test d'équivariance :** appliquer les 8 transformations de D4 aux entrées de test et mesurer l'écart entre les sorties. Il doit être ≈ 0 (erreur d'arrondi) pour A et A+B, et non nul pour le U-Net augmenté.
 * **Synthétique :** corrélation entre R appris et R\*.

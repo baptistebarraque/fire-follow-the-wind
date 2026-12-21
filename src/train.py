@@ -9,6 +9,10 @@ for all: only the model changes between two runs of a comparison.
   code path, so that the baseline lands in the same results table.
 * The best epoch is chosen on the validation **AUC-PR** (threshold-free, comparable across
   losses), never on the loss. The F1 threshold is tuned on validation for that epoch.
+* Budget: ``train.epochs`` epochs, raised to make at least ``train.min_steps`` optimizer
+  steps (``num_epochs``): a small train subset (fraction 0.1) gets more epochs, so that it
+  is not compared under-trained. AdamW, with the learning rate decayed to 0 over the run
+  by a per-step cosine (``train.scheduler``).
 * Outputs: ``<out.dir>/<run_name>/`` (resolved ``config.yaml``, ``history.csv`` with one
   line per epoch, ``best.pt``) and one line appended to ``out.metrics_csv`` (validation
   split; the test split is for ``evaluate.py``, with the threshold stored in ``best.pt``).
@@ -52,6 +56,7 @@ import argparse
 import copy
 import csv
 import itertools
+import math
 import random
 import sys
 import time
@@ -90,6 +95,8 @@ _LOSS_ABBREV = {"pos_weight": "w", "gamma": "g", "alpha": "a", "normalize": "n"}
 
 DRY_RUN_TRAIN_BATCHES = 2
 DRY_RUN_VAL_BATCHES = 1
+
+SCHEDULERS = ("cosine", "none")
 
 
 # --------------------------------------------------------------------------------------
@@ -174,7 +181,10 @@ def build_config(config: str | Path | None = None, *layers: dict) -> dict:
         cfg = merge(cfg, load_yaml(config))
     for layer in layers:
         cfg = merge(cfg, layer)
-    loss_params(cfg["loss"])  # check the loss section early
+    loss_params(cfg["loss"])  # check the loss and train sections early
+    if cfg["train"]["scheduler"] not in SCHEDULERS:
+        raise ValueError(f"unknown train.scheduler {cfg['train']['scheduler']!r}, "
+                         f"expected one of {SCHEDULERS}")
     return cfg
 
 
@@ -227,6 +237,39 @@ def resolve_device(name: str) -> torch.device:
     return torch.device("cpu")
 
 
+def steps_per_epoch(n_train: int, batch_size: int) -> int:
+    """Optimizer steps of one epoch over ``n_train`` samples, with the training DataLoader
+    of ``run``: the last incomplete batch is dropped, unless it is the only one."""
+    return n_train // batch_size if n_train > batch_size else 1
+
+
+def num_epochs(train_cfg: dict, n_train: int) -> int:
+    """Epochs of a run on ``n_train`` training samples: ``train.epochs``, raised if needed
+    so that the run makes at least ``train.min_steps`` optimizer steps (``null``: no
+    minimum)."""
+    epochs = train_cfg["epochs"]
+    min_steps = train_cfg["min_steps"]
+    if min_steps:
+        steps = steps_per_epoch(n_train, train_cfg["batch_size"])
+        epochs = max(epochs, math.ceil(min_steps / steps))
+    return epochs
+
+
+def build_scheduler(
+    optimizer: torch.optim.Optimizer, name: str, total_steps: int
+) -> torch.optim.lr_scheduler.LRScheduler | None:
+    """Learning-rate schedule, stepped after every optimizer step. ``cosine``: from the
+    initial lr down to 0 at ``total_steps``, ``lr_k = lr * (1 + cos(pi k / total)) / 2``;
+    ``none``: constant (returns ``None``)."""
+    if name == "none":
+        return None
+    if name != "cosine":
+        raise ValueError(f"unknown scheduler {name!r}, expected one of {SCHEDULERS}")
+    total = max(1, total_steps)
+    return torch.optim.lr_scheduler.LambdaLR(
+        optimizer, lambda k: 0.5 * (1.0 + math.cos(math.pi * min(k, total) / total)))
+
+
 def build_datasets(cfg: dict, dry_run: bool = False) -> tuple[Dataset, Dataset, bool]:
     """Train and validation datasets, and whether they are fake."""
     d = cfg["data"]
@@ -274,8 +317,10 @@ def train_one_epoch(
     device: torch.device,
     grad_clip: float | None = None,
     max_batches: int | None = None,
+    scheduler: torch.optim.lr_scheduler.LRScheduler | None = None,
 ) -> float:
-    """One pass over ``loader``; returns the mean training loss."""
+    """One pass over ``loader``; returns the mean training loss. ``scheduler`` is stepped
+    after every optimizer step."""
     model.train()
     total, n = 0.0, 0
     for i, batch in enumerate(loader):
@@ -290,6 +335,8 @@ def train_one_epoch(
         if grad_clip:
             torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
         optimizer.step()
+        if scheduler is not None:
+            scheduler.step()
         total += loss.item()
         n += 1
     return total / max(n, 1)
@@ -491,7 +538,8 @@ def run(cfg: dict, dry_run: bool = False) -> dict:
     """Train (if the model has parameters), select the best epoch on the validation AUC-PR,
     write the outputs; returns the results row (``CSV_COLUMNS``)."""
     if dry_run:
-        cfg = merge(cfg, {"train": {"epochs": 1, "device": "cpu", "num_workers": 0}})
+        cfg = merge(cfg, {"train": {"epochs": 1, "min_steps": None, "device": "cpu",
+                                    "num_workers": 0}})
     max_train = DRY_RUN_TRAIN_BATCHES if dry_run else None
     max_val = DRY_RUN_VAL_BATCHES if dry_run else None
     t = cfg["train"]
@@ -503,6 +551,10 @@ def run(cfg: dict, dry_run: bool = False) -> dict:
     n_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
     if n_params > 0 and t["epochs"] < 1:
         raise ValueError(f"train.epochs must be >= 1, got {t['epochs']}")
+    epochs = num_epochs(t, len(train_ds))
+    batches = steps_per_epoch(len(train_ds), t["batch_size"])
+    if max_train is not None:
+        batches = min(batches, max_train)
     loss_fn = build_loss(cfg)
     run_name, run_dir = make_run_dir(cfg, dry_run)
     with open(run_dir / "config.yaml", "w", encoding="utf-8") as f:
@@ -514,7 +566,7 @@ def run(cfg: dict, dry_run: bool = False) -> dict:
         "pin_memory": device.type == "cuda",
         "persistent_workers": t["num_workers"] > 0,
     }
-    train_loader = DataLoader(
+    train_loader = DataLoader(  # drop_last: same rule as steps_per_epoch
         train_ds, shuffle=True, drop_last=len(train_ds) > t["batch_size"],
         generator=torch.Generator().manual_seed(cfg["seed"]), **loader_kw,
     )
@@ -523,6 +575,9 @@ def run(cfg: dict, dry_run: bool = False) -> dict:
     print(f"run {run_name}\n  model {cfg['model']['name']} ({n_params:,} parameters), "
           f"loss {loss_tag(cfg['loss'])}, device {device}\n  train {len(train_ds)} samples, "
           f"val {len(val_ds)}{' (fake data)' if fake else ''} -> {run_dir}")
+    if n_params > 0:
+        print(f"  {epochs} epochs x {batches} steps = {epochs * batches} steps, "
+              f"lr {t['lr']:g}, scheduler {t['scheduler']}")
 
     ckpt = {"config": cfg, "run_name": run_name}
     if n_params == 0:
@@ -534,20 +589,23 @@ def run(cfg: dict, dry_run: bool = False) -> dict:
     else:
         optimizer = torch.optim.AdamW(model.parameters(), lr=t["lr"],
                                       weight_decay=t["weight_decay"])
+        scheduler = build_scheduler(optimizer, t["scheduler"], epochs * batches)
+        ckpt["epochs"] = epochs
         history: list[dict] = []
         best, best_epoch = None, 0
-        for epoch in range(1, t["epochs"] + 1):
+        for epoch in range(1, epochs + 1):
             t0 = time.perf_counter()
+            lr = optimizer.param_groups[0]["lr"]  # at the first step of the epoch
             train_loss = train_one_epoch(model, train_loader, loss_fn, optimizer, device,
-                                         t["grad_clip"], max_train)
+                                         t["grad_clip"], max_train, scheduler)
             val = evaluate(predict(model, val_loader, device, max_val), loss_fn)
             elapsed = time.perf_counter() - t0
             improved = best is None or val["auc_pr"] > best["auc_pr"]
-            history.append({"epoch": epoch, "train_loss": train_loss,
+            history.append({"epoch": epoch, "lr": lr, "train_loss": train_loss,
                             **{f"val_{k}": v for k, v in val.items()}, "time_s": elapsed})
             _write_csv(run_dir / "history.csv", [{k: _fmt(v) for k, v in r.items()}
                                                   for r in history])
-            print(f"  epoch {epoch:3d}/{t['epochs']}  train {train_loss:.4f}  "
+            print(f"  epoch {epoch:3d}/{epochs}  lr {lr:.2e}  train {train_loss:.4f}  "
                   f"val {val['loss']:.4f}  auc_pr {val['auc_pr']:.4f}  "
                   f"ignition {val['ignition_auc_pr']:.4f}  "
                   f"f1 {val['f1']:.3f} @ {val['threshold']:.3f}  "

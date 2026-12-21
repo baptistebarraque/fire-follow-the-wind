@@ -4,6 +4,8 @@ Every model maps (B, 12, 64, 64) to a logit (B, 1, 64, 64) (INIT_REPO §2.3).
 For ``equi``, ``base_channels`` counts regular fields (8 sub-channels each): about
 ``base_channels / sqrt(8)`` of the U-Net value for a similar parameter count.
 A key set to ``None`` (``null`` in YAML) takes the model's default value.
+``logit_bias_init`` (``unet``, ``equi``) sets the initial bias of the logit head; the other
+models ignore it.
 
 Huygens models (contribution B): ``HuygensModel`` = physics encoder + propagation over
 ``K`` steps from ``PrevFireMask``. ``equi_huygens`` uses the equivariant encoder (A + B),
@@ -28,11 +30,13 @@ def build_model(cfg: dict) -> nn.Module:
     if name == "unet":
         from src.models.unet import UNet
 
-        return UNet(base_channels=_get(m, "base_channels", 14), depth=_get(m, "depth", 4))
+        return UNet(base_channels=_get(m, "base_channels", 14), depth=_get(m, "depth", 4),
+                    bias_init=_get(m, "logit_bias_init", 0.0))
     if name == "equi":
         from src.models.equi_unet import EquiUNet
 
-        return EquiUNet(base_channels=_get(m, "base_channels", 5), depth=_get(m, "depth", 4))
+        return EquiUNet(base_channels=_get(m, "base_channels", 5), depth=_get(m, "depth", 4),
+                        bias_init=_get(m, "logit_bias_init", 0.0))
     if name == "persistence":
         from src.models.baselines import Persistence
 

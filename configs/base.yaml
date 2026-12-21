@@ -22,6 +22,11 @@ model:
   extinction: true    # Huygens: learned extinction e(x)
   spot_ignition: false  # Huygens: learned spontaneous ignition s(x), away from the front
   kappa: 1.0          # Huygens: anisotropy strength (fixed, |w| is learned)
+  # unet, equi: initial bias of the logit head. -3.4 = log(w r / (1 - r)) with w = 3
+  # (loss.pos_weight) and r = 1.1 % (fire rate of the train split): the best constant
+  # prediction under that loss, instead of p = 0.5 everywhere. The Huygens models start
+  # calibrated through their own initialization (r_init, e_init).
+  logit_bias_init: -3.4
 
 loss:
   # Chosen loss for every model: BCE, pos_weight 3 (loss comparison of 21 Dec., SPEC §5.4).
@@ -32,9 +37,14 @@ loss:
   normalize: valid    # focal: valid | pos
 
 train:
-  epochs: 30
+  epochs: 30            # at least: raised by min_steps when the train subset is small
+  # Minimum number of optimizer steps (null: none). The number of epochs is raised so that
+  # every run makes at least that many steps: 1740 = 30 epochs at fraction 0.25 (58 batches
+  # of 64), hence 30 epochs at 25 % and 100 %, 76 at 10 % (23 batches).
+  min_steps: 1740
   batch_size: 64
-  lr: 1.0e-3
+  lr: 1.0e-3            # peak learning rate
+  scheduler: cosine     # cosine: lr decays to 0 over the run, step by step | none: constant
   weight_decay: 1.0e-4  # AdamW (decoupled: independent of the loss scale)
   grad_clip: null       # max gradient norm, null: no clipping
   device: auto          # auto | cpu | cuda | mps

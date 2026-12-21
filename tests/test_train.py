@@ -7,11 +7,13 @@ import csv
 import pytest
 import torch
 
+from src.dataset import subset_size
 from src.models import build_model
 from src.train import (
     CSV_COLUMNS,
     ROOT,
     build_config,
+    build_scheduler,
     dotted_to_nested,
     expand_ablation,
     find_finished_run,
@@ -19,10 +21,12 @@ from src.train import (
     loss_tag,
     main,
     merge,
+    num_epochs,
     parse_only,
     parse_overrides,
     run,
     select_runs,
+    steps_per_epoch,
 )
 
 CONFIGS = ROOT / "configs"
@@ -112,6 +116,77 @@ def test_expand_ablation_without_configs_or_grid() -> None:
     assert len(expand_ablation({"grid": {"seed": [0, 1], "data.fraction": [0.1, 1.0]}})) == 4
     with pytest.raises(KeyError):
         expand_ablation({"grids": {}})
+
+
+def test_unknown_scheduler_fails() -> None:
+    with pytest.raises(ValueError, match="scheduler"):
+        build_config(CONFIGS / "unet.yaml", {"train": {"scheduler": "step"}})
+
+
+# ---- training budget and learning-rate schedule ----------------------------------------
+
+
+def test_steps_per_epoch_drops_the_last_incomplete_batch() -> None:
+    assert steps_per_epoch(1498, 64) == 23
+    assert steps_per_epoch(128, 64) == 2
+    assert steps_per_epoch(64, 64) == 1   # a single full batch: kept
+    assert steps_per_epoch(10, 64) == 1   # a single incomplete batch: kept
+
+
+def test_num_epochs_reaches_min_steps() -> None:
+    t = {"epochs": 30, "min_steps": 1740, "batch_size": 64}
+    assert num_epochs(t, 14979) == 30           # 234 steps per epoch: epochs is enough
+    assert num_epochs(t, 1498) == 76            # 23 steps per epoch: ceil(1740 / 23)
+    assert num_epochs({**t, "min_steps": None}, 1498) == 30
+    assert num_epochs({**t, "min_steps": 0}, 1498) == 30
+
+
+def test_min_steps_of_the_ablation() -> None:
+    """With the defaults of base.yaml on NDWS (14,979 training samples): 30 epochs at 25 %
+    and 100 % (the loss comparison at 25 % is unchanged), 76 at 10 %."""
+    runs = expand_ablation(load_yaml(CONFIGS / "ablation.yaml"))
+    epochs = {}
+    for c, flat in runs:
+        cfg = build_config(c, dotted_to_nested(flat))
+        f = cfg["data"]["fraction"]
+        epochs.setdefault(f, set()).add(num_epochs(cfg["train"], subset_size(14979, f)))
+    assert epochs == {0.1: {76}, 0.25: {30}, 1.0: {30}}
+
+
+def test_cosine_scheduler_decays_to_zero() -> None:
+    param = torch.nn.Parameter(torch.zeros(1))
+    opt = torch.optim.AdamW([param], lr=1e-3)
+    sched = build_scheduler(opt, "cosine", total_steps=10)
+    lrs = []
+    for _ in range(12):  # past the end: stays at 0
+        lrs.append(opt.param_groups[0]["lr"])
+        opt.step()
+        sched.step()
+    assert lrs[0] == pytest.approx(1e-3)
+    assert lrs[5] == pytest.approx(0.5e-3)
+    assert lrs[10] == pytest.approx(0.0, abs=1e-12) and lrs[11] == pytest.approx(0.0, abs=1e-12)
+    assert all(a >= b for a, b in zip(lrs[:-1], lrs[1:], strict=True))
+    assert build_scheduler(opt, "none", total_steps=10) is None
+
+
+def test_run_follows_min_steps_and_the_schedule(tmp_path) -> None:
+    # 16 fake samples, batch 4: 4 steps per epoch, so min_steps 8 needs 2 epochs.
+    row = run(_fast_cfg(tmp_path, train={"epochs": 1, "min_steps": 8}))
+    run_dir = tmp_path / "runs" / row["run_name"]
+    history = _read_csv(run_dir / "history.csv")
+    assert [int(h["epoch"]) for h in history] == [1, 2]
+    # Cosine over 8 steps: lr 1e-3 at step 0, 0.5e-3 at step 4 (start of epoch 2).
+    assert [float(h["lr"]) for h in history] == pytest.approx([1e-3, 0.5e-3])
+    assert torch.load(run_dir / "best.pt", weights_only=False)["epochs"] == 2
+    # Constant learning rate without a schedule.
+    row = run(_fast_cfg(tmp_path, train={"scheduler": "none"}))
+    history = _read_csv(tmp_path / "runs" / row["run_name"] / "history.csv")
+    assert [float(h["lr"]) for h in history] == pytest.approx([1e-3, 1e-3])
+
+
+def test_dry_run_ignores_min_steps(tmp_path) -> None:
+    row = run(_fast_cfg(tmp_path, train={"min_steps": 1000}), dry_run=True)
+    assert len(_read_csv(tmp_path / "runs" / row["run_name"] / "history.csv")) == 1
 
 
 # ---- models ----------------------------------------------------------------------------

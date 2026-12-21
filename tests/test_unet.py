@@ -30,6 +30,27 @@ def test_shape_and_gradients():
         assert p.grad is not None and p.grad.abs().sum() > 0, name
 
 
+@pytest.mark.parametrize("cls", [UNet, EquiUNet])
+def test_logit_bias_init(cls):
+    """With the head weights at zero, the logit is the initial bias everywhere."""
+    net = cls(base_channels=2, depth=2, bias_init=-3.4).eval()
+    head = net.head if cls is UNet else net.head.conv
+    nn.init.zeros_(head.weight)
+    out = net(torch.randn(2, N_CHANNELS, 16, 16))
+    assert torch.allclose(out, torch.full_like(out, -3.4))
+
+
+@pytest.mark.parametrize("name", ["unet", "equi"])
+def test_build_model_uses_logit_bias_init(name):
+    cfg = {"model": {"name": name, "base_channels": 2, "depth": 2, "logit_bias_init": -3.4}}
+    net = build_model(cfg)
+    head = net.head if name == "unet" else net.head.conv
+    assert torch.allclose(head.bias, torch.tensor(-3.4))
+    del cfg["model"]["logit_bias_init"]  # missing key: bias at 0, as before
+    head = build_model(cfg).head
+    assert torch.equal((head if name == "unet" else head.conv).bias, torch.zeros(1))
+
+
 def test_parameter_count_matches_spec():
     """SPEC §4.0: about 1-2 M parameters, for the baseline and for the equivariant U-Net."""
     assert 1_000_000 <= _n_params(UNet()) <= 2_000_000
