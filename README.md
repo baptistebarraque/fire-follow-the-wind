@@ -106,8 +106,9 @@ best mean, by far the smallest seed variance, and a calibration that the focal l
 
 ## Training on Kaggle (GPU)
 
-Two notebooks in `scripts/`, which clone the branch `baptiste/training` from GitHub: **push
-before running them**. The logic is in `src/kaggle_utils.py` (tested locally).
+Two notebooks in `scripts/`, which clone the repository from GitHub: the branch `main` by
+default (parameter `BRANCH`), so **push and merge before running them**. The logic is in
+`src/kaggle_utils.py` (tested locally).
 
 **Kaggle constraints** (checked in December 2026):
 
@@ -164,8 +165,12 @@ for `--skip-done`: a run finished locally is skipped on Kaggle, and the reverse.
 3. **Last version, `MODE = "evaluate"`**: `test_metrics.csv` and `equivariance.csv` for
    every finished run, written anew (not carried to later versions).
 
-**Back to the repository.** Download the output of the last version into
-`results/kaggle/` (`runs/` is ignored by git, the CSV files are tracked):
+**Where the results are.** Nothing is pushed to GitHub and no dataset is created: the
+output of each version is attached to that version of the notebook (*Output* tab of the
+version, also the log of the run). **Back to the repository**: download the output of the
+last version into `results/kaggle/` (*Download All* in the *Output* tab, or
+`kaggle kernels output <user>/<notebook-slug> -p results/kaggle` with the Kaggle CLI);
+`runs/` is ignored by git, the CSV files are tracked:
 
 ```bash
 python src/visualize.py curves --csv results/kaggle/metrics.csv
