@@ -55,3 +55,106 @@ def test_fire_rgb_and_plot_run():
     fig, ax = plt.subplots()
     plot_wind_arrows(x, y, ax, step=4)
     plt.close(fig)
+
+
+# ---- R map, probability, data curves, fields figure ------------------------------------
+
+import csv  # noqa: E402
+
+import pytest  # noqa: E402
+
+from src.train import CSV_COLUMNS, ROOT, build_config, merge, run  # noqa: E402
+from src.visualize import (  # noqa: E402
+    REFERENCE,
+    curve_stats,
+    figure_data_curves,
+    figure_fields,
+    gain_stats,
+    load_results,
+    pick_samples,
+    plot_probability,
+    plot_R_map,
+    series_key,
+)
+
+
+def test_R_map_arrows_follow_row0_north():
+    """Learned w is (u, v) like the wind: a northward w is drawn towards row 0."""
+    R = np.random.default_rng(0).random((16, 16))
+    w = np.zeros((2, 16, 16))
+    w[1] = 1.0
+    elev = np.add.outer(np.arange(16.0), np.arange(16.0))
+    fig, ax = plt.subplots()
+    plot_R_map(R, w, elev, ax, step=4, prev=(R > 0.9).astype(float))
+    q = [c for c in ax.collections if hasattr(c, "U")][0]
+    assert np.all(q.V < 0) and np.all(q.U == 0)
+    plt.close(fig)
+
+
+def test_plot_probability_runs():
+    prev, y = _masks()
+    y[9, 8] = 1
+    y[0, :3] = -1
+    fig, ax = plt.subplots()
+    im = plot_probability(np.full((16, 16), 0.2), prev, y, ax)
+    assert im.get_clim() == (0.0, 1.0)
+    plt.close(fig)
+
+
+def _results_csv(path, rows):
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=CSV_COLUMNS)
+        writer.writeheader()
+        for r in rows:
+            writer.writerow({c: r.get(c, "") for c in CSV_COLUMNS})
+
+
+def _row(model, fraction, seed, auc, aug=False, loss="bce-w3.0", K=16):
+    return {"model": model, "augment_d4": str(aug), "fraction": fraction, "seed": seed,
+            "loss": loss, "split": "val", "K": K, "extinction": "True",
+            "spot_ignition": "False", "auc_pr": auc, "auc_pr_ignition": auc / 2}
+
+
+def test_curve_and_gain_stats(tmp_path):
+    rows = [_row("unet", f, s, 0.2 + f / 10 + s / 100) for f in (0.1, 1.0) for s in (0, 1)]
+    rows += [_row("equi", f, s, 0.25 + f / 10 + s / 100) for f in (0.1, 1.0) for s in (0, 1)]
+    rows += [_row("unet", 0.1, 0, 0.9, loss="focal")]          # other loss: filtered out
+    rows += [_row("unet", 1.0, 1, 0.5)]                         # re-run: the last row wins
+    rows += [_row("persistence", 1.0, 0, 0.06)]
+    rows += [_row("unet_huygens", 0.1, 0, 0.3, K=8)]            # non-default option
+    path = tmp_path / "m.csv"
+    _results_csv(path, rows)
+    kept = load_results(path, loss="bce-w3.0", split="val")
+    stats = curve_stats(kept, "auc_pr")
+    assert stats[REFERENCE][1.0][2] == pytest.approx(0.5)      # max: the re-run
+    assert stats[REFERENCE][0.1][0] == pytest.approx(0.215)    # mean of 0.21 and 0.22
+    assert ("unet_huygens", False, (("K", "8"),)) in stats
+    gains = gain_stats(kept, "auc_pr")
+    assert gains[("equi", False, None)][0.1][0] == pytest.approx(0.05)
+    assert REFERENCE not in gains
+    assert series_key(_row("unet", 1.0, 0, 0.1, aug=True)) == ("unet", True, None)
+
+    out = figure_data_curves(path, tmp_path / "curves.png")
+    assert out.exists() and out.stat().st_size > 0
+
+
+def test_pick_samples_skips_near_duplicates():
+    x = np.zeros((3, 12, 16, 16))
+    y = np.zeros((3, 16, 16))
+    y[0, 2:10, 2:10] = 1
+    y[1, 2:10, 2:9] = 1      # same fire as sample 0
+    y[2, 12:15, 12:15] = 1   # another fire, smaller
+    assert pick_samples(x, y, 2) == [0, 2]
+
+
+@pytest.mark.parametrize("name", ["unet", "unet_huygens"])
+def test_figure_fields(tmp_path, name):
+    cfg = build_config(ROOT / "configs" / "dummy.yaml", {
+        "data": {"fake_n": 8},
+        "train": {"epochs": 1, "batch_size": 4, "num_workers": 0, "device": "cpu"},
+        "out": {"dir": str(tmp_path / "runs"), "metrics_csv": str(tmp_path / "m.csv")},
+    })
+    row = run(merge(cfg, {"name": name, "model": {"name": name, "base_channels": 2,
+                                                  "depth": 2, "K": 2}}))
+    out = figure_fields(tmp_path / "runs" / row["run_name"], tmp_path / "f.png", n=2)
+    assert out.exists() and out.stat().st_size > 0

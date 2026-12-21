@@ -87,6 +87,27 @@ All six losses rank the pixels equally well, within seed noise. BCE `pos_weight 
 best mean, by far the smallest seed variance, and a calibration that the focal losses and
 `pos_weight = 10` do not reach. Details: SPEC §5.4.
 
+## Evaluation and figures
+
+```bash
+python src/evaluate.py "runs/unet_bce-w3.0_*"                      # test split -> results/test_metrics.csv
+python src/evaluate.py runs/<run_name> --equivariance-test         # + D4 test -> results/equivariance.csv
+python src/evaluate.py --config configs/equi.yaml --equivariance-test --double   # untrained model
+python src/visualize.py curves                                     # results/figures/data_curves_val.png
+python src/visualize.py curves --csv results/test_metrics.csv --split test
+python src/visualize.py fields runs/<run_name>                     # results/figures/fields_<run>_test.png
+```
+
+`evaluate.py` scores the best checkpoint of each run on the test split at the F1 threshold
+tuned on validation (nothing is tuned on the test split). The equivariance test measures
+`|P(model(g.x)) - g.P(model(x))|` over the 8 elements of D4. It is about 1e-7 in float32
+(1e-15 in float64) for `equi` and `equi_huygens`, and not zero for the U-Net, even
+trained with D4 augmentation. Quote the run patterns: they are expanded by the script,
+also under Windows. `visualize.py curves` plots a metric against the training fraction, one
+line per model (mean and min-max over seeds), with the gain over the U-Net at the same
+seed. `visualize.py fields` shows, for distinct fires of the split: the input, R(x) and
+w(x) for a Huygens model, and the predicted probability.
+
 ## Tests
 
 ```bash

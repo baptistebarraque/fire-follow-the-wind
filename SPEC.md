@@ -228,8 +228,9 @@ python src/synthetic.py --n 5000 --out data/synthetic
 # 4. Entraînement et évaluation
 python src/train.py --config configs/unet.yaml
 python src/train.py --config configs/equi_huygens.yaml
-python src/evaluate.py --config configs/equi_huygens.yaml --equivariance-test
-python src/visualize.py --config configs/equi_huygens.yaml
+python src/evaluate.py "runs/equi_huygens_*" --equivariance-test   # split test, seuil de la validation
+python src/visualize.py fields runs/<run_name>                     # R(x), w(x), prédictions
+python src/visualize.py curves                                     # métriques selon la fraction de données
 
 # 5. Ablations (fractions de données × graines × modèles)
 python src/train.py --ablation configs/ablation.yaml
