@@ -14,6 +14,7 @@ from src.train import (
     ROOT,
     build_config,
     build_scheduler,
+    comparable_config,
     dotted_to_nested,
     expand_ablation,
     find_finished_run,
@@ -71,8 +72,11 @@ def test_parse_overrides() -> None:
         parse_overrides(["seed"])
 
 
+ABLATION_FILES = ("ablation", "ablation_k", "loss_comparison")
+
+
 @pytest.mark.parametrize("path", sorted(p for p in CONFIGS.glob("*.yaml")
-                                        if p.stem not in ("ablation", "loss_comparison")),
+                                        if p.stem not in ABLATION_FILES),
                          ids=lambda p: p.stem)
 def test_every_config_builds(path) -> None:
     cfg = build_config(path)
@@ -139,6 +143,23 @@ def test_num_epochs_reaches_min_steps() -> None:
     assert num_epochs(t, 1498) == 76            # 23 steps per epoch: ceil(1740 / 23)
     assert num_epochs({**t, "min_steps": None}, 1498) == 30
     assert num_epochs({**t, "min_steps": 0}, 1498) == 30
+
+
+def test_ablation_k_file() -> None:
+    """configs/ablation_k.yaml: unet_huygens at 100 %, K = 8, 16, 32 x 3 seeds, every K at
+    seed 0 first. The K = 16 runs are those of the main ablation (same config up to the
+    paths), so --skip-done does not train them twice."""
+    runs = expand_ablation(load_yaml(CONFIGS / "ablation_k.yaml"))
+    cfgs = [build_config(c, dotted_to_nested(flat)) for c, flat in runs]
+    assert [(c["seed"], c["model"]["K"]) for c in cfgs] == [
+        (s, k) for s in (0, 1, 2) for k in (8, 16, 32)]
+    assert {(c["name"], c["model"]["name"], c["data"]["fraction"]) for c in cfgs} == {
+        ("unet_huygens", "unet_huygens", 1.0)}
+    main_runs = [build_config(c, dotted_to_nested(flat))
+                 for c, flat in expand_ablation(load_yaml(CONFIGS / "ablation.yaml"))]
+    main_keys = [comparable_config(c) for c in main_runs]
+    shared = [c for c in cfgs if comparable_config(c) in main_keys]
+    assert [(c["seed"], c["model"]["K"]) for c in shared] == [(0, 16), (1, 16), (2, 16)]
 
 
 def test_min_steps_of_the_ablation() -> None:

@@ -250,7 +250,8 @@ class EquiPhysicsEncoder(nn.Module):
 
     ``forward(x)`` returns the dict of physical fields ``{"R", "w"[, "e"][, "s"]}`` (see
     ``PhysicsHead``); the Huygens propagation module (``huygens.py``) turns them into the
-    next-day fire probability starting from ``PrevFireMask``.
+    next-day fire probability starting from ``PrevFireMask``. ``e_init``: initial
+    extinction (``model.e_init``), as in ``PhysicsHead``.
     """
 
     def __init__(
@@ -262,10 +263,11 @@ class EquiPhysicsEncoder(nn.Module):
         vector_idx: tuple[int, int] | None = VECTOR_IDX,
         up_mode: str = "bilinear",
         spot_ignition: bool = False,
+        e_init: float = 0.1,
     ) -> None:
         super().__init__()
         self.backbone = EquiBackbone(in_channels, base_channels, depth, vector_idx, up_mode)
-        self.head = PhysicsHead(self.backbone.out_channels, extinction,
+        self.head = PhysicsHead(self.backbone.out_channels, extinction, e_init=e_init,
                                 spot_ignition=spot_ignition)
 
     def forward(self, x: torch.Tensor) -> dict[str, torch.Tensor]:

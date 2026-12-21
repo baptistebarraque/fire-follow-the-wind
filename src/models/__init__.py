@@ -4,8 +4,8 @@ Every model maps (B, 12, 64, 64) to a logit (B, 1, 64, 64) (INIT_REPO §2.3).
 For ``equi``, ``base_channels`` counts regular fields (8 sub-channels each): about
 ``base_channels / sqrt(8)`` of the U-Net value for a similar parameter count.
 A key set to ``None`` (``null`` in YAML) takes the model's default value.
-``logit_bias_init`` (``unet``, ``equi``) sets the initial bias of the logit head; the other
-models ignore it.
+``logit_bias_init`` (``unet``, ``equi``) sets the initial bias of the logit head, ``e_init``
+(Huygens models, with extinction) the initial extinction; the other models ignore them.
 
 Huygens models (contribution B): ``HuygensModel`` = physics encoder + propagation over
 ``K`` steps from ``PrevFireMask``. ``equi_huygens`` uses the equivariant encoder (A + B),
@@ -52,6 +52,7 @@ def build_model(cfg: dict) -> nn.Module:
             "depth": _get(m, "depth", 4),
             "extinction": _get(m, "extinction", True),
             "spot_ignition": _get(m, "spot_ignition", False),
+            "e_init": _get(m, "e_init", 0.1),
         }
         if name == "equi_huygens":
             from src.models.equi_unet import EquiPhysicsEncoder

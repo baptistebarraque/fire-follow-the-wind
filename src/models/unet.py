@@ -178,6 +178,7 @@ class UNetPhysicsEncoder(nn.Module):
     """Encoder of model B alone: ``UNetBackbone`` + ``PlainPhysicsHead``.
 
     ``forward(x)`` returns the dict of physical fields ``{"R", "w"[, "e"][, "s"]}``.
+    ``e_init``: initial extinction (``model.e_init``), as in ``PlainPhysicsHead``.
     """
 
     def __init__(
@@ -188,10 +189,11 @@ class UNetPhysicsEncoder(nn.Module):
         extinction: bool = False,
         up_mode: str = "bilinear",
         spot_ignition: bool = False,
+        e_init: float = 0.1,
     ) -> None:
         super().__init__()
         self.backbone = UNetBackbone(in_channels, base_channels, depth, up_mode)
-        self.head = PlainPhysicsHead(self.backbone.out_channels, extinction,
+        self.head = PlainPhysicsHead(self.backbone.out_channels, extinction, e_init=e_init,
                                      spot_ignition=spot_ignition)
 
     def forward(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
