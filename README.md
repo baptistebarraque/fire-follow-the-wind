@@ -117,8 +117,16 @@ whose best epoch fell between 22 and 30 out of 30 at 25 % of the data):
   `lr` column.
 - `model.logit_bias_init = -3.4` (`unet`, `equi`): the logit head starts at the best
   constant prediction under the loss, log(3 r / (1 − r)) with r = 1.1 % fire pixels in the
-  train split, instead of p = 0.5. The initial loss falls from 0.70 to 0.21, as low as the
-  Huygens models, which start calibrated through their own initialization.
+  train split, instead of p = 0.5. The initial loss falls from 0.70 to 0.21.
+- `model.e_init = 0.75` (Huygens models): the extinction starts at 0.75 everywhere
+  instead of 0.1, since 74 % of the day-J fire pixels are out at J+1. With 0.1 the
+  untrained Huygens models kept 90 % of the fire burning: initial validation loss 0.41,
+  against 0.17 for `unet`, and half its AUC-PR after one epoch of the Kaggle benchmark
+  (0.13 against 0.26). With e = 0.75 the initial validation loss falls to 0.31. The rest
+  of the gap is structural, not a matter of initialization: 12 % of the validation fire
+  pixels (8 % in train) are out of reach of the propagation (more than K = 16 pixels from
+  the day-J fire, and no spontaneous ignition). Their logit is clamped at −30: about half
+  of the initial loss, with no gradient. Model selection uses the AUC-PR, not the loss.
 
 These keys are part of the config: runs made before them (the loss comparison) are not
 taken as finished by `--skip-done`.

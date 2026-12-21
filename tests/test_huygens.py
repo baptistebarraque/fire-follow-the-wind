@@ -247,3 +247,20 @@ def test_build_huygens_models(name) -> None:
     fields = model.physical_fields(torch.randn(1, 12, 64, 64))
     assert {"R", "w", "e", "s"} <= set(fields)  # extinction on by default
     assert torch.allclose(fields["R"], torch.full_like(fields["R"], 0.1), atol=1e-6)
+
+
+@pytest.mark.parametrize("name", ["unet_huygens", "equi_huygens"])
+def test_build_huygens_models_use_e_init(name) -> None:
+    """``model.e_init`` sets the initial extinction everywhere; a missing key keeps 0.1."""
+    from src.models import build_model
+    from src.train import build_config
+
+    x = torch.randn(2, 12, 64, 64)
+    cfg = {"model": {"name": name, "base_channels": 2, "e_init": 0.75}}
+    e = build_model(cfg).physical_fields(x)["e"]
+    assert torch.allclose(e, torch.full_like(e, 0.75), atol=1e-6)
+    del cfg["model"]["e_init"]
+    e = build_model(cfg).physical_fields(x)["e"]
+    assert torch.allclose(e, torch.full_like(e, 0.1), atol=1e-6)
+    # the configs of the ablation get 0.75 from base.yaml
+    assert build_config(f"configs/{name}.yaml")["model"]["e_init"] == 0.75

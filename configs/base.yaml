@@ -24,9 +24,11 @@ model:
   kappa: 1.0          # Huygens: anisotropy strength (fixed, |w| is learned)
   # unet, equi: initial bias of the logit head. -3.4 = log(w r / (1 - r)) with w = 3
   # (loss.pos_weight) and r = 1.1 % (fire rate of the train split): the best constant
-  # prediction under that loss, instead of p = 0.5 everywhere. The Huygens models start
-  # calibrated through their own initialization (r_init, e_init).
+  # prediction under that loss, instead of p = 0.5 everywhere.
   logit_bias_init: -3.4
+  # Huygens: initial extinction e (constant at the start). 74 % of the day-J fire pixels
+  # are out at J+1; 0.1 kept 90 % of the fire burning. Initial val loss 0.41 -> 0.31.
+  e_init: 0.75
 
 loss:
   # Chosen loss for every model: BCE, pos_weight 3 (loss comparison of 21 Dec., SPEC §5.4).
