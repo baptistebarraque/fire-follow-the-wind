@@ -19,6 +19,7 @@ Command line (from the repository root)::
     python src/visualize.py curves --csv results/test_metrics.csv --split test
     python src/visualize.py fields runs/<run_name>                  # test split, 4 samples
     python src/visualize.py fields runs/<run_name> --indices 12 40 --split val
+    python src/visualize.py fields results/kaggle/runs/<run_name> --override data.dir=data/processed
 
 ``curves`` keeps the rows of one loss (``--loss``, default the chosen ``bce-w3.0``) and,
 for a repeated (model, fraction, seed), the last row of the file. ``fields`` shows, for the
@@ -468,19 +469,23 @@ def _max_shifted_iou(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def figure_fields(run_dir: str | Path, out: str | Path | None = None, split: str = "test",
-                  n: int = 4, indices: list[int] | None = None, device: str = "cpu") -> Path:
+                  n: int = 4, indices: list[int] | None = None, device: str = "cpu",
+                  overrides: dict | None = None) -> Path:
     """For a few samples of ``split``: the input (fire masks and wind), R(x) and w(x) for
-    a Huygens model, and the predicted probability of the best checkpoint of ``run_dir``."""
+    a Huygens model, and the predicted probability of the best checkpoint of ``run_dir``.
+    ``overrides`` (nested) change the stored config, e.g. the data folder of a run trained
+    on another machine (``evaluate.run_overrides``)."""
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     import torch
 
-    from src.evaluate import build_split, load_checkpoint, model_from_checkpoint
+    from src.evaluate import build_split, load_checkpoint, model_from_checkpoint, run_overrides
+    from src.train import merge
 
     ckpt = load_checkpoint(run_dir)
-    cfg = ckpt["config"]
+    cfg = merge(ckpt["config"], run_overrides(overrides or {}))
     dev = torch.device(device)
     model = model_from_checkpoint(ckpt, dev)
     dataset = build_split(cfg, split)
@@ -565,9 +570,12 @@ def main(argv: list[str] | None = None) -> Path:
     f.add_argument("--indices", type=int, nargs="+", default=None)
     f.add_argument("--device", default="cpu")
     f.add_argument("--out", default=None)
+    f.add_argument("--override", action="append", default=[], metavar="KEY=VALUE",
+                   help="change the run's config, e.g. data.dir=data/processed for a run "
+                        "trained on another machine (keys of evaluate.py --override)")
     args = p.parse_args(argv)
 
-    from src.train import _cli_path, resolve_path
+    from src.train import _cli_path, parse_overrides, resolve_path
 
     if args.command == "curves":
         loss = None if args.loss == "any" else args.loss
@@ -577,7 +585,8 @@ def main(argv: list[str] | None = None) -> Path:
                                   tuple(args.metrics))
     else:
         path = figure_fields(_cli_path(args.run), args.out and resolve_path(args.out),
-                             args.split, args.n, args.indices, args.device)
+                             args.split, args.n, args.indices, args.device,
+                             parse_overrides(args.override))
     print(f"wrote {path}")
     return path
 

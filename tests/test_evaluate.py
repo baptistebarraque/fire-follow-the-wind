@@ -4,6 +4,7 @@ equivariance test (exact for the equivariant models, not for the U-Net)."""
 from __future__ import annotations
 
 import csv
+import shutil
 
 import pytest
 import torch
@@ -76,6 +77,29 @@ def test_main_writes_test_and_equivariance_csv(tmp_path) -> None:
     assert rows[0]["run_name"] == row["run_name"] and rows[0]["split"] == "test"
     eq = _read_csv(eq_out)
     assert list(eq[0]) == EQ_COLUMNS and int(eq[0]["n_samples"]) == 8
+
+
+def test_override_changes_the_stored_data_dir(tmp_path, fake_ndws) -> None:
+    # A run trained on another machine keeps that machine's data path: --override fixes it.
+    machine_a = tmp_path / "machine_a"
+    shutil.copytree(fake_ndws.processed_dir, machine_a)
+    row = _trained_run(tmp_path, data={"fake": False, "dir": str(machine_a)})
+    run_dir = tmp_path / "runs" / row["run_name"]
+    machine_b = machine_a.rename(tmp_path / "machine_b")
+    with pytest.raises(FileNotFoundError):
+        evaluate_run(run_dir, device=torch.device("cpu"))
+    out = tmp_path / "test.csv"
+    main([str(run_dir), "--device", "cpu", "--out", str(out),
+          "--override", f"data.dir={machine_b.as_posix()}", "--override", "data.in_memory=true"])
+    rows = _read_csv(out)
+    assert rows[0]["run_name"] == row["run_name"] and rows[0]["split"] == "test"
+
+
+def test_override_refuses_a_result_key(tmp_path) -> None:
+    row = _trained_run(tmp_path)
+    pattern = str(tmp_path / "runs" / row["run_name"])
+    with pytest.raises(KeyError, match="model.depth"):
+        main([pattern, "--device", "cpu", "--no-write", "--override", "model.depth=2"])
 
 
 def test_expand_runs_needs_a_checkpoint(tmp_path) -> None:

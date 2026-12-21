@@ -31,6 +31,13 @@ them, they are expanded here, also under Windows)::
 
 With ``--config`` the model is built from the config **without training** (random
 weights, seed ``seed``): only the equivariance test is run, as a check of the architecture.
+
+``--override KEY=VALUE`` also applies to the config stored in each checkpoint, but only to
+the keys that do not change the results (``train.RESULT_INDEPENDENT_KEYS``: data folder,
+``in_memory``, device, workers...). A run trained on another machine keeps the data path
+of that machine; point it to the local data::
+
+    python src/evaluate.py "runs/*" --override data.dir=data/processed
 """
 
 from __future__ import annotations
@@ -55,10 +62,12 @@ from src.dataset import FakeDataset, NDWSDataset  # noqa: E402
 from src.losses import build_loss  # noqa: E402
 from src.models import build_model  # noqa: E402
 from src.train import (  # noqa: E402
+    RESULT_INDEPENDENT_KEYS,
     _cli_path,
     append_metrics_row,
     build_config,
     evaluate,
+    merge,
     parse_overrides,
     predict,
     resolve_device,
@@ -94,6 +103,25 @@ def load_checkpoint(path: str | Path) -> dict:
         raise FileNotFoundError(f"no checkpoint {path}")
     # weights_only=False: the checkpoint also holds the config dict (our own files).
     return torch.load(path, map_location="cpu", weights_only=False)
+
+
+def run_overrides(overrides: dict) -> dict:
+    """Check that the nested ``overrides`` touch only ``RESULT_INDEPENDENT_KEYS`` (those
+    may differ from the training machine, the others would change the model or its
+    results) and return them."""
+    allowed = {".".join(k) for k in RESULT_INDEPENDENT_KEYS}
+
+    def walk(d: dict, prefix: str = "") -> None:
+        for key, value in d.items():
+            name = f"{prefix}{key}"
+            if isinstance(value, dict):
+                walk(value, f"{name}.")
+            elif name not in allowed:
+                raise KeyError(f"--override {name!r} on a trained run: only "
+                               f"{sorted(allowed)} can be overridden")
+
+    walk(overrides)
+    return overrides
 
 
 def build_split(cfg: dict, split: str) -> Dataset:
@@ -146,11 +174,13 @@ def evaluate_run(
     split: str = "test",
     device: torch.device | None = None,
     max_batches: int | None = None,
+    overrides: dict | None = None,
 ) -> dict:
     """Metrics of the best checkpoint of ``run_dir`` on ``split``, at the validation
-    threshold. Returns a results row (``train.CSV_COLUMNS``)."""
+    threshold. ``overrides`` (nested, ``run_overrides``) change the stored config, e.g. the
+    data folder. Returns a results row (``train.CSV_COLUMNS``)."""
     ckpt = load_checkpoint(run_dir)
-    cfg = ckpt["config"]
+    cfg = merge(ckpt["config"], run_overrides(overrides or {}))
     device = device or resolve_device(cfg["train"]["device"])
     model = model_from_checkpoint(ckpt, device)
     n_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
@@ -250,7 +280,8 @@ def main(argv: list[str] | None = None) -> dict[str, list[dict]]:
     p.add_argument("--config", type=str,
                    help="untrained model from a config: equivariance test only")
     p.add_argument("--override", action="append", default=[], metavar="KEY=VALUE",
-                   help="with --config: dotted config key (repeatable)")
+                   help="dotted config key (repeatable); on trained runs only the "
+                        "keys that do not change the results, e.g. data.dir")
     p.add_argument("--split", choices=["test", "val"], default="test")
     p.add_argument("--equivariance-test", action="store_true",
                    help="also run the D4 equivariance test")
@@ -277,10 +308,11 @@ def main(argv: list[str] | None = None) -> dict[str, list[dict]]:
             cfg["train"]["device"])
         targets = [(cfg, f"untrained_{cfg['name']}", build_model(cfg), device)]
     else:
+        overrides = run_overrides(parse_overrides(args.override))
         targets = []
         for run_dir in expand_runs(args.runs):
             ckpt = load_checkpoint(run_dir)
-            cfg = ckpt["config"]
+            cfg = merge(ckpt["config"], overrides)
             device = torch.device(args.device) if args.device else resolve_device(
                 cfg["train"]["device"])
             targets.append((cfg, ckpt["run_name"], run_dir, device))
@@ -289,7 +321,8 @@ def main(argv: list[str] | None = None) -> dict[str, list[dict]]:
         print(f"[{i}/{len(targets)}] {run_name} ({args.split}, {device})")
         t0 = time.perf_counter()
         if not args.config:
-            row = evaluate_run(model_or_dir, args.split, device, args.max_batches)
+            row = evaluate_run(model_or_dir, args.split, device, args.max_batches,
+                               overrides)
             print(f"  auc_pr {row['auc_pr']}  ignition {row['auc_pr_ignition']}  "
                   f"f1 {row['f1']} @ {row['threshold']}  brier {row['brier']}")
             if not args.no_write:
