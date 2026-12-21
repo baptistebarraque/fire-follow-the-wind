@@ -109,13 +109,18 @@ def _random_element() -> int:
     return int(torch.randint(d4.ORDER, (1,)).item())
 
 
-def subsample_indices(n: int, fraction: float, seed: int) -> np.ndarray:
-    """Deterministic subset of ``range(n)`` of size ``round(fraction * n)`` (at least 1),
-    sorted. Subsets are nested for a given seed: the 10 % subset is included in the 25 %
-    one, which is included in the full set."""
+def subset_size(n: int, fraction: float) -> int:
+    """Size of the subset kept by ``subsample_indices``: ``round(fraction * n)``, at least 1."""
     if not 0.0 < fraction <= 1.0:
         raise ValueError(f"fraction must be in (0, 1], got {fraction}")
-    k = max(1, round(fraction * n))
+    return max(1, round(fraction * n))
+
+
+def subsample_indices(n: int, fraction: float, seed: int) -> np.ndarray:
+    """Deterministic subset of ``range(n)`` of size ``subset_size(n, fraction)``, sorted.
+    Subsets are nested for a given seed: the 10 % subset is included in the 25 % one,
+    which is included in the full set."""
+    k = subset_size(n, fraction)
     perm = np.random.default_rng(seed).permutation(n)
     return np.sort(perm[:k])
 

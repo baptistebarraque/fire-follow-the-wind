@@ -2,4 +2,4 @@
 name: dummy
 data: {fake: true}
 model: {name: dummy}
-train: {epochs: 1, batch_size: 8, num_workers: 0}
+train: {epochs: 1, min_steps: null, batch_size: 8, num_workers: 0}

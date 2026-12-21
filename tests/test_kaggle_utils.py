@@ -132,6 +132,8 @@ def test_run_command_is_killed_at_the_deadline() -> None:
 def test_override_args() -> None:
     assert override_args({"data.in_memory": True, "train.num_workers": 4}) == [
         "--override", "data.in_memory=true", "--override", "train.num_workers=4"]
+    # None must reach train.py as YAML null, not as the string "None".
+    assert override_args({"train.min_steps": None}) == ["--override", "train.min_steps=null"]
 
 
 # ---- benchmark -------------------------------------------------------------------------
@@ -154,3 +156,5 @@ def test_benchmark_plan() -> None:
     measures = {n: {"epoch_s": 60.0, "overhead_s": 30.0} for n in names}
     text = benchmark_plan(measures, ABLATION, n_train=14979, n_val=1877, hard_stop_hours=11.5)
     assert "sweep: 45 runs" in text and "MAX_HOURS" in text and "session 1" in text
+    # Epochs raised by train.min_steps on the 10 % fraction.
+    assert "epochs per run: f=0.1: 76, f=0.25: 30, f=1.0: 30" in text

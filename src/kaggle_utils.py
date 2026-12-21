@@ -31,6 +31,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from src.constants import NORM_STATS_FILE
+from src.dataset import subset_size
 from src.train import (
     CSV_COLUMNS,
     build_config,
@@ -38,6 +39,7 @@ from src.train import (
     expand_ablation,
     find_finished_run,
     load_yaml,
+    num_epochs,
     parse_overrides,
     resolve_path,
 )
@@ -103,10 +105,16 @@ def run_command(
 
 def override_args(overrides: dict[str, object]) -> list[str]:
     """``{"data.dir": "/x", "train.num_workers": 4}`` ->
-    ``["--override", "data.dir=/x", "--override", "train.num_workers=4"]``."""
+    ``["--override", "data.dir=/x", "--override", "train.num_workers=4"]``. Booleans and
+    ``None`` are written in YAML (``true``, ``false``, ``null``)."""
     args = []
     for key, value in overrides.items():
-        text = str(value).lower() if isinstance(value, bool) else str(value)
+        if value is None:
+            text = "null"
+        elif isinstance(value, bool):
+            text = str(value).lower()
+        else:
+            text = str(value)
         args += ["--override", f"{key}={text}"]
     return args
 
@@ -305,18 +313,26 @@ def benchmark_plan(measures: dict[str, dict], ablation: str | Path, n_train: int
     """Time plan of an ablation from a benchmark.
 
     ``measures``: ``{config name: {"epoch_s": ..., "overhead_s": ...}}`` measured at
-    fraction 1 (one epoch per model). The epochs, fractions and seeds come from the
-    ablation file. Gives the hours per run and per model, the longest run, the
-    ``MAX_HOURS`` that leaves the longest run room to end before ``hard_stop_hours``, and
-    the number of sessions (notebook versions) the sweep needs."""
+    fraction 1 (one epoch per model). The fractions and seeds come from the ablation file,
+    the epochs of each run from ``train.num_epochs`` (``train.epochs`` raised by
+    ``train.min_steps`` on small fractions). Gives the epochs per fraction, the hours per
+    run and per model, the longest run, the ``MAX_HOURS`` that leaves the longest run room
+    to end before ``hard_stop_hours``, and the number of sessions (notebook versions) the
+    sweep needs."""
     cfgs = ablation_runs(ablation)
-    hours = []
+    hours, epochs = [], {}
     for cfg in cfgs:
         m = measures[cfg["name"]]
-        hours.append(estimate_run_hours(m["epoch_s"], m["overhead_s"], cfg["data"]["fraction"],
-                                        cfg["train"]["epochs"], n_train, n_val))
+        fraction = cfg["data"]["fraction"]
+        n_epochs = num_epochs(cfg["train"], subset_size(n_train, fraction))
+        epochs[(cfg["name"], fraction)] = n_epochs
+        hours.append(estimate_run_hours(m["epoch_s"], m["overhead_s"], fraction, n_epochs,
+                                        n_train, n_val))
     fractions = sorted({cfg["data"]["fraction"] for cfg in cfgs})
-    lines = ["hours per run (seed count in the sweep: "
+    per_fraction = {f: sorted({e for (_, g), e in epochs.items() if g == f}) for f in fractions}
+    lines = ["epochs per run: " + ", ".join(
+                 f"f={f}: {'/'.join(map(str, e))}" for f, e in per_fraction.items()),
+             "hours per run (seed count in the sweep: "
              f"{len({cfg['seed'] for cfg in cfgs})})",
              "model".ljust(16) + "epoch_s".rjust(9) + "".join(f"f={f}".rjust(9)
                                                               for f in fractions)]

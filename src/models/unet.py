@@ -100,7 +100,11 @@ class UNetBackbone(nn.Module):
 
 
 class UNet(nn.Module):
-    """Baseline model: ``UNetBackbone`` + 1x1 convolution -> logit (B, 1, H, W)."""
+    """Baseline model: ``UNetBackbone`` + 1x1 convolution -> logit (B, 1, H, W).
+
+    ``bias_init``: initial bias of the 1x1 convolution, e.g. the logit of the fire rate, so
+    that training does not start from p = 0.5 everywhere (``model.logit_bias_init``).
+    """
 
     def __init__(
         self,
@@ -108,10 +112,12 @@ class UNet(nn.Module):
         base_channels: int = 14,
         depth: int = 4,
         up_mode: str = "bilinear",
+        bias_init: float = 0.0,
     ) -> None:
         super().__init__()
         self.backbone = UNetBackbone(in_channels, base_channels, depth, up_mode)
         self.head = nn.Conv2d(self.backbone.out_channels, 1, 1)
+        nn.init.constant_(self.head.bias, bias_init)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.head(self.backbone(x))

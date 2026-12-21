@@ -104,6 +104,25 @@ All six losses rank the pixels equally well, within seed noise. BCE `pos_weight 
 best mean, by far the smallest seed variance, and a calibration that the focal losses and
 `pos_weight = 10` do not reach. Details: SPEC §5.4.
 
+**Budget and optimization** (`configs/base.yaml`, chosen from the loss comparison runs,
+whose best epoch fell between 22 and 30 out of 30 at 25 % of the data):
+
+- `train.min_steps = 1740`: the number of epochs (`train.epochs = 30`) is raised so that
+  every run makes at least 1740 optimizer steps, i.e. 30 epochs at 25 % and 100 %, but 76
+  at 10 % (23 batches per epoch instead of 58). Without it the 10 % runs would be compared
+  before they converge. This adds about 15 % to the sweep.
+- `train.scheduler = cosine`: AdamW with the learning rate decayed from 1e-3 to 0 over
+  the run, step by step. With a constant rate, the validation AUC-PR moved by ±0.02–0.03
+  from one epoch to the next, as much as the gaps between models. `history.csv` has an
+  `lr` column.
+- `model.logit_bias_init = -3.4` (`unet`, `equi`): the logit head starts at the best
+  constant prediction under the loss, log(3 r / (1 − r)) with r = 1.1 % fire pixels in the
+  train split, instead of p = 0.5. The initial loss falls from 0.70 to 0.21, as low as the
+  Huygens models, which start calibrated through their own initialization.
+
+These keys are part of the config: runs made before them (the loss comparison) are not
+taken as finished by `--skip-done`.
+
 ## Training on Kaggle (GPU)
 
 Two notebooks in `scripts/`, which clone the repository from GitHub: the branch `main` by
