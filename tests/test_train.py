@@ -19,8 +19,10 @@ from src.train import (
     loss_tag,
     main,
     merge,
+    parse_only,
     parse_overrides,
     run,
+    select_runs,
 )
 
 CONFIGS = ROOT / "configs"
@@ -273,3 +275,53 @@ def test_find_finished_run_needs_the_run_folder(tmp_path) -> None:
 def test_skip_done_with_dry_run_is_refused(tmp_path) -> None:
     with pytest.raises(SystemExit):
         main(["--config", str(CONFIGS / "dummy.yaml"), "--dry-run", "--skip-done"])
+
+
+# ---- --only and --max-hours --------------------------------------------------------------
+
+
+def test_ablation_runs_fraction_by_fraction() -> None:
+    runs = expand_ablation(load_yaml(CONFIGS / "ablation.yaml"))
+    fractions = [flat["data.fraction"] for _, flat in runs]
+    assert fractions == [f for f in (0.1, 0.25, 1.0) for _ in range(15)]
+    # Within a fraction: every model at seed 0, then seed 1, then seed 2.
+    assert [flat["seed"] for _, flat in runs[:15]] == [s for s in (0, 1, 2) for _ in range(5)]
+
+
+def test_select_runs_with_only() -> None:
+    runs = expand_ablation(load_yaml(CONFIGS / "ablation.yaml"))
+    cfgs = [build_config(c, dotted_to_nested(flat)) for c, flat in runs]
+    kept = select_runs(cfgs, parse_only(["data.fraction=0.1,0.25"]))
+    assert len(kept) == 30 and {c["data"]["fraction"] for c in kept} == {0.1, 0.25}
+    kept = select_runs(cfgs, parse_only(["model.name=equi,equi_huygens", "seed=0"]))
+    assert len(kept) == 6 and {c["seed"] for c in kept} == {0}
+    assert {c["model"]["name"] for c in kept} == {"equi", "equi_huygens"}
+    kept = select_runs(cfgs, parse_only(["data.augment_d4=true"]))
+    assert {c["name"] for c in kept} == {"unet_d4"}
+    assert select_runs(cfgs, parse_only(["data.fraction=1"])) == cfgs[30:]  # 1 == 1.0
+    with pytest.raises(KeyError, match="data.fractoin"):
+        select_runs(cfgs, parse_only(["data.fractoin=0.1"]))
+    with pytest.raises(ValueError):
+        parse_only(["seed"])
+
+
+def test_main_only_runs_a_part(tmp_path) -> None:
+    rows = _skip_ablation(tmp_path, "--only", "seed=1")
+    assert [r["seed"] for r in rows] == [1]
+    with pytest.raises(SystemExit):
+        _skip_ablation(tmp_path, "--only", "seed=7")
+
+
+def test_max_hours_stops_before_the_next_run(tmp_path, monkeypatch) -> None:
+    import src.train as train
+
+    clock = iter([0.0, 0.0, 2 * 3600.0])  # start, before run 1, before run 2
+    monkeypatch.setattr(train, "_clock", lambda: next(clock))
+    rows = _skip_ablation(tmp_path, "--max-hours", "1")
+    assert [r["seed"] for r in rows] == [0]
+    assert len(_read_csv(tmp_path / "metrics.csv")) == 1
+    # The same command with --skip-done resumes: seed 0 skipped, seed 1 run.
+    monkeypatch.setattr(train, "_clock", lambda: 0.0)
+    rows = _skip_ablation(tmp_path, "--max-hours", "1", "--skip-done")
+    assert len(_read_csv(tmp_path / "metrics.csv")) == 2
+    assert isinstance(rows[1]["best_epoch"], int) and not isinstance(rows[0]["best_epoch"], int)

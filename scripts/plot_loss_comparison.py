@@ -107,14 +107,14 @@ def loss_xaxis(ax) -> None:
 def dot_panel(ax, rows, key: str, title: str, subtitle: str, fmt: str = "{:.3f}") -> None:
     """One point per seed, a tick at the mean, the mean written above."""
     style_axis(ax, title, subtitle)
-    for x, (loss, _, fam) in zip(X, LOSSES):
+    for x, (loss, _, fam) in zip(X, LOSSES, strict=True):
         v = values(rows, loss, key)
-        for dx, s, y in zip((-0.12, 0.0, 0.12), seeds(rows, loss), v):
+        for dx, s, y in zip((-0.12, 0.0, 0.12), seeds(rows, loss), v, strict=True):
             ax.scatter(x + dx, y, s=26, marker=SEED_MARKERS[s], color=FAMILY[fam],
                        edgecolor="white", linewidth=0.8, zorder=3, alpha=0.9)
         ax.hlines(v.mean(), x - 0.3, x + 0.3, color=TEXT, linewidth=2, zorder=4)
     lo, hi = ax.get_ylim()
-    for x, (loss, _, _) in zip(X, LOSSES):
+    for x, (loss, _, _) in zip(X, LOSSES, strict=True):
         v = values(rows, loss, key)
         ax.text(x, v.max() + 0.04 * (hi - lo), fmt.format(v.mean()), ha="center",
                 va="bottom", fontsize=7, color=TEXT)
@@ -157,7 +157,7 @@ def figure_metrics(rows, base: dict | None) -> Path:
         ("auc_pr_changed", "AUC-PR changed", "ignitions vs extinctions"),
         ("f1", "F1", "threshold tuned on validation"),
     ]
-    for ax, (key, title, sub) in zip(axes[0], top):
+    for ax, (key, title, sub) in zip(axes[0], top, strict=True):
         dot_panel(ax, rows, key, title, sub + "  ·  higher is better")
         baseline_line(ax, ref(key))
 
@@ -225,7 +225,7 @@ def paired_t(d: np.ndarray) -> tuple[float, float]:
 
 def figure_paired(rows) -> Path:
     fig, axes = plt.subplots(1, 2, figsize=(13, 4.8))
-    others = [l for l in LOSSES if l[0] != REFERENCE]
+    others = [spec for spec in LOSSES if spec[0] != REFERENCE]
     xs = np.arange(len(others), dtype=float)
     xs[2:] += 0.6
     for ax, key, title in ((axes[0], "auc_pr", "AUC-PR"),
@@ -234,9 +234,9 @@ def figure_paired(rows) -> Path:
                    "the seed effect cancels out  ·  above 0: better than the reference")
         ref = values(rows, REFERENCE, key)
         ax.axhline(0, color=TEXT_2, linewidth=1.2, zorder=2)
-        for x, (loss, _, fam) in zip(xs, others):
+        for x, (loss, _, fam) in zip(xs, others, strict=True):
             d = values(rows, loss, key) - ref
-            for dx, s, y in zip((-0.1, 0.0, 0.1), seeds(rows, loss), d):
+            for dx, s, y in zip((-0.1, 0.0, 0.1), seeds(rows, loss), d, strict=True):
                 ax.scatter(x + dx, y, s=34, marker=SEED_MARKERS[s], color=FAMILY[fam],
                            edgecolor="white", linewidth=0.8, zorder=3)
             ax.hlines(d.mean(), x - 0.28, x + 0.28, color=TEXT, linewidth=2, zorder=4)
@@ -269,13 +269,13 @@ def figure_curves(rows) -> Path:
     fig, axes = plt.subplots(2, 2, figsize=(13, 8), sharey="row")
     for col, (fam, fam_name) in enumerate((("bce", "BCE (pos_weight)"),
                                            ("focal", "focal, γ=2 (alpha)"))):
-        members = [l for l in LOSSES if l[2] == fam]
+        members = [spec for spec in LOSSES if spec[2] == fam]
         for row, (key, name) in enumerate((("val_auc_pr", "validation AUC-PR"),
                                            ("val_ignition_auc_pr", "validation ignition "
                                                                    "AUC-PR"))):
             ax = axes[row, col]
             style_axis(ax, f"{fam_name}: {name}", "mean of 3 seeds, band: min-max")
-            for (loss, lab, _), colour in zip(members, RAMP[fam]):
+            for (loss, lab, _), colour in zip(members, RAMP[fam], strict=True):
                 h = history(rows, loss, key)
                 ep = np.arange(1, h.shape[1] + 1)
                 ax.fill_between(ep, h.min(0), h.max(0), color=colour, alpha=0.15,
@@ -307,15 +307,15 @@ def figure_vs_persistence(rows, base: dict) -> Path:
     xs = np.concatenate([[-1.4], X])
     labels = ["persistence"] + [lab for _, lab, _ in LOSSES]
     fig, axes = plt.subplots(1, 4, figsize=(18, 4.9))
-    for ax, (key, title, sub, floor) in zip(axes, panels):
+    for ax, (key, title, sub, floor) in zip(axes, panels, strict=True):
         style_axis(ax, title, sub)
         b = float(base[key])
         ax.bar(xs[0], b, width=0.7, color="#9c9c9c", zorder=2)
         ax.text(xs[0], b, f"{b:.3f}", ha="center", va="bottom", fontsize=7.5, color=TEXT)
-        for x, (loss, _, fam) in zip(X, LOSSES):
+        for x, (loss, _, fam) in zip(X, LOSSES, strict=True):
             v = values(rows, loss, key)
             ax.bar(x, v.mean(), width=0.7, color=FAMILY[fam], alpha=0.35, zorder=2)
-            for dx, s, y in zip((-0.15, 0.0, 0.15), seeds(rows, loss), v):
+            for dx, s, y in zip((-0.15, 0.0, 0.15), seeds(rows, loss), v, strict=True):
                 ax.scatter(x + dx, y, s=16, marker=SEED_MARKERS[s], color=FAMILY[fam],
                            edgecolor="white", linewidth=0.6, zorder=3)
             ax.text(x, v.max(), f"{v.mean():.3f}", ha="center", va="bottom", fontsize=7,

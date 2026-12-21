@@ -6,7 +6,10 @@ configs:
   - configs/equi.yaml
   - configs/unet_huygens.yaml
   - configs/equi_huygens.yaml
-# Order: seed 0 for every fraction and model first, then seed 1, then seed 2.
+# Order: fraction by fraction, the cheapest first. Each fraction runs every model at seed 0,
+# then seed 1, then seed 2, so a sweep cut short holds complete comparisons. 10 % and 25 %
+# together cost about a quarter of the sweep (100 %: three quarters). To run a part only:
+# train.py --ablation configs/ablation.yaml --only data.fraction=0.1,0.25 --skip-done
 grid:
-  seed: [0, 1, 2]
   data.fraction: [0.1, 0.25, 1.0]
+  seed: [0, 1, 2]

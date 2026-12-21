@@ -75,7 +75,15 @@ python src/train.py --config configs/unet.yaml --override loss.name=focal --over
 python src/train.py --ablation configs/loss_comparison.yaml    # choice of the loss
 python src/train.py --ablation configs/ablation.yaml           # models x fractions x seeds
 python src/train.py --ablation configs/ablation.yaml --skip-done   # resume: skip finished runs
+python src/train.py --ablation configs/ablation.yaml --only data.fraction=0.1,0.25 --skip-done --max-hours 10
 ```
+
+The ablation runs fraction by fraction, the cheapest first. Each fraction runs every model
+at seed 0, then seed 1, then seed 2, so a sweep cut short still holds complete comparisons.
+The 10 % and 25 % fractions cost about a quarter of the sweep. `--only KEY=V1,V2` keeps a
+part of the sweep (repeatable, e.g. `--only model.name=equi,equi_huygens`). `--max-hours H`
+starts no new run after H hours, so that a time-limited GPU session ends cleanly; the same
+command with `--skip-done` then resumes.
 
 `--skip-done` skips every run already finished with the same config. A run counts as
 finished when its line is in `out.metrics_csv` and its `config.yaml` is in `out.dir`, so
