@@ -36,6 +36,14 @@ in ``out.metrics_csv`` and its ``config.yaml`` is in ``out.dir``, so keep both t
 An interrupted run (no line yet) starts again from epoch 1 in a new folder::
 
     python src/train.py --ablation configs/ablation.yaml --skip-done
+
+``--only KEY=V1[,V2...]`` (repeatable) keeps a part of the sweep, e.g. one fraction or some
+models; ``--max-hours H`` starts no new run after H hours, so that a time-limited session
+(Kaggle: 12 h) ends cleanly. With ``--skip-done``, the same command resumes where it
+stopped::
+
+    python src/train.py --ablation configs/ablation.yaml --only data.fraction=0.1,0.25 \\
+        --skip-done --max-hours 10
 """
 
 from __future__ import annotations
@@ -439,6 +447,42 @@ def find_finished_run(cfg: dict) -> dict | None:
 
 
 # --------------------------------------------------------------------------------------
+# Part of a sweep (--only) and time budget (--max-hours)
+# --------------------------------------------------------------------------------------
+
+# Clock of the time budget (replaced in the tests).
+_clock = time.monotonic
+
+
+def parse_only(items: list[str]) -> list[tuple[list[str], list]]:
+    """``["data.fraction=0.1,0.25", "model.name=equi"]`` ->
+    ``[(["data", "fraction"], [0.1, 0.25]), (["model", "name"], ["equi"])]``."""
+    out = []
+    for item in items:
+        key, sep, values = item.partition("=")
+        if not sep or not key.strip() or not values.strip():
+            raise ValueError(f"--only must be KEY=VALUE[,VALUE...], got {item!r}")
+        out.append((key.strip().split("."), [_parse_value(v.strip())
+                                             for v in values.split(",")]))
+    return out
+
+
+def _get(cfg: dict, path: list[str]):
+    value = cfg
+    for p in path:
+        if not isinstance(value, dict) or p not in value:
+            raise KeyError(f"unknown config key {'.'.join(path)!r} in --only")
+        value = value[p]
+    return value
+
+
+def select_runs(cfgs: list[dict], only: list[tuple[list[str], list]]) -> list[dict]:
+    """The configs whose value of every ``--only`` key is one of the listed values (in
+    the order of ``cfgs``). An unknown key is an error (typo guard)."""
+    return [c for c in cfgs if all(_get(c, path) in values for path, values in only)]
+
+
+# --------------------------------------------------------------------------------------
 # One run
 # --------------------------------------------------------------------------------------
 
@@ -538,9 +582,17 @@ def main(argv: list[str] | None = None) -> list[dict]:
     p.add_argument("--skip-done", action="store_true",
                    help="skip the runs already finished (same config, line in the metrics "
                         "CSV): resumes an interrupted ablation")
+    p.add_argument("--only", action="append", default=[], metavar="KEY=V1[,V2...]",
+                   help="keep the runs whose dotted config key takes one of the values, "
+                        "e.g. data.fraction=0.1,0.25 or model.name=equi (repeatable: all "
+                        "must hold)")
+    p.add_argument("--max-hours", type=float, default=None,
+                   help="start no new run after this many hours (the running one "
+                        "finishes): set it to the session limit minus the longest run")
     args = p.parse_args(argv)
     if args.skip_done and args.dry_run:
         p.error("--skip-done has no effect with --dry-run (it writes no metrics CSV)")
+    start = _clock()
 
     cli = parse_overrides(args.override)
     if args.config is not None:
@@ -549,6 +601,12 @@ def main(argv: list[str] | None = None) -> list[dict]:
         runs = expand_ablation(load_yaml(_cli_path(args.ablation)))
     # Build every config before the first run: a typo fails now, not after hours.
     cfgs = [build_config(c, dotted_to_nested(flat), cli) for c, flat in runs]
+    if args.only:
+        n_all = len(cfgs)
+        cfgs = select_runs(cfgs, parse_only(args.only))
+        print(f"--only: {len(cfgs)}/{n_all} runs kept")
+        if not cfgs:
+            p.error("--only keeps no run")
 
     done = [find_finished_run(cfg) if args.skip_done else None for cfg in cfgs]
     if args.skip_done:
@@ -557,13 +615,19 @@ def main(argv: list[str] | None = None) -> list[dict]:
               f"{len(cfgs) - n_done} to run")
 
     rows = []
-    for i, (cfg, row) in enumerate(zip(cfgs, done), 1):
+    for i, (cfg, row) in enumerate(zip(cfgs, done, strict=True), 1):
         if len(cfgs) > 1:
             print(f"\n=== run {i}/{len(cfgs)} ===")
         if row is not None:
             print(f"skipped: finished as {row['run_name']} (auc_pr {row['auc_pr']})")
             rows.append(row)
             continue
+        hours = (_clock() - start) / 3600.0
+        if args.max_hours is not None and hours >= args.max_hours:
+            left = sum(d is None for d in done[i - 1:])
+            print(f"--max-hours: {hours:.2f} h elapsed (budget {args.max_hours} h), "
+                  f"stopping; {left} runs left (resume with --skip-done)")
+            break
         rows.append(run(cfg, dry_run=args.dry_run))
     return rows
 
