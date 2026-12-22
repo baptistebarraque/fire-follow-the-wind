@@ -103,6 +103,14 @@ loss: `unet` and `unet_huygens` at 100 %, seed 0, weight decay 1e-4 (current), 1
 0.06 of validation AUC-PR while its train loss kept falling. The question is whether a
 stronger penalty raises the best AUC-PR without hurting `unet`. The two 1e-4 runs come
 from the K ablation and the main ablation (`--skip-done`).
+Result (best validation AUC-PR, seed 0): `unet` 0.307 / 0.305 / 0.303 and `unet_huygens`
+0.293 / 0.290 / 0.288 at 1e-4 / 1e-2 / 1e-1: no gain, the weight decay stays at 1e-4
+(a likely reason: the convolutions are followed by BatchNorm, which makes their output invariant to the
+scale of their weights: the L2 penalty barely constrains the model). `unet` overfits too,
+earlier (best epoch 3–6, 0.215 at epoch 30) than `unet_huygens` (10–12, 0.233). The same
+`unet_huygens` run made twice (same config and seed) gave 0.285 and 0.293: GPU
+non-determinism alone moves the AUC-PR by about 0.01. Figure:
+`python scripts/plot_weight_decay.py`.
 
 The sweep takes about 160 h on a laptop CPU: it runs on a Kaggle GPU (see
 [Training on Kaggle](#training-on-kaggle-gpu)). `--skip-done` skips every run already
