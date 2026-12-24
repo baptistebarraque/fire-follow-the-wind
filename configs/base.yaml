@@ -15,7 +15,7 @@ data:
   fake_n: 64          # FakeDataset sizes (train; val gets half)
 
 model:
-  name: unet          # unet | equi | equi_huygens | unet_huygens | persistence | dummy
+  name: unet          # unet | equi | equi_huygens | unet_huygens | persistence | position | dummy
   base_channels: null # null: the model's default (unet and unet_huygens 14, equi* 5)
   depth: 4
   K: 16               # Huygens: propagation steps = max spread in pixels per day

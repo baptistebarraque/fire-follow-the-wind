@@ -46,7 +46,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.constants import CHANNELS, PREV_FIRE_IDX, VECTOR_IDX  # noqa: E402
+from src.constants import BASELINES, CHANNELS, PREV_FIRE_IDX, VECTOR_IDX  # noqa: E402
 
 # Colors by role (reference palette of the dataviz guidelines, light mode).
 COLORS = {
@@ -268,7 +268,7 @@ def curve_stats(rows: list[dict], metric: str) -> dict[tuple, dict[float, tuple]
     """``{series: {fraction: (mean, min, max, n_seeds)}}`` for the trained models."""
     values: dict[tuple, dict[float, list[float]]] = defaultdict(lambda: defaultdict(list))
     for r in rows:
-        if r["model"] != "persistence":
+        if r["model"] not in BASELINES:
             values[series_key(r)][float(r["fraction"])].append(float(r[metric]))
     return {k: {f: (float(np.mean(v)), min(v), max(v), len(v)) for f, v in sorted(d.items())}
             for k, d in values.items()}
@@ -284,7 +284,7 @@ def gain_stats(rows: list[dict], metric: str,
     for r in rows:
         key = series_key(r)
         pair = (float(r["fraction"]), r["seed"])
-        if r["model"] != "persistence" and key != reference and pair in ref:
+        if r["model"] not in BASELINES and key != reference and pair in ref:
             diffs[key][pair[0]].append(float(r[metric]) - ref[pair])
     return {k: {f: (float(np.mean(v)), min(v), max(v), len(v)) for f, v in sorted(d.items())}
             for k, d in diffs.items()}
@@ -328,9 +328,9 @@ def _draw_series(ax, stats: dict, styles: dict) -> None:
 
 def plot_data_curves(rows_or_csv, metric: str = "auc_pr", ax=None, styles=None, **load_kw):
     """Metric against the training fraction, one line per model (mean over seeds, bar:
-    min-max). The persistence, which does not train, is a horizontal dashed line when it
-    is near the models, else a note at the bottom (a line far below would flatten the
-    curves).
+    min-max). Each baseline (``BASELINES``: persistence, position prior), which does not
+    train, is a horizontal dashed line when it is near the models, else a note at the
+    bottom (a line far below would flatten the curves).
     ``rows_or_csv``: rows of ``load_results`` or a CSV path (``load_kw`` passed on).
     Returns the axes."""
     import matplotlib.pyplot as plt
@@ -345,19 +345,25 @@ def plot_data_curves(rows_or_csv, metric: str = "auc_pr", ax=None, styles=None, 
     name = METRIC_NAMES.get(metric, metric)
     _style_axis(ax, name, "mean of the seeds; bar: min-max")
     _draw_series(ax, stats, styles)
-    base = [float(r[metric]) for r in rows if r["model"] == "persistence"]
-    if base:
-        lo, hi = ax.get_ylim()
-        span = hi - lo
-        if lo - span <= base[-1] <= hi + span:
-            ax.axhline(base[-1], color=COLORS["text_2"], linestyle="--", linewidth=1.2)
-            ax.text(0.01, base[-1], f" persistence {base[-1]:.3f}", fontsize=7.5,
+    lo, hi = ax.get_ylim()  # range of the models
+    span = hi - lo
+    notes = []
+    for model, style in zip(BASELINES, ("--", ":"), strict=True):
+        base = [float(r[metric]) for r in rows if r["model"] == model]
+        if not base:
+            continue
+        if lo - span <= base[-1] <= hi + span:  # the line extends the axis if needed
+            ax.axhline(base[-1], color=COLORS["text_2"], linestyle=style, linewidth=1.2)
+            ax.text(0.01, base[-1], f" {model} {base[-1]:.3f}", fontsize=7.5,
                     color=COLORS["text_2"], va="bottom", transform=ax.get_yaxis_transform())
         else:
-            ax.set_ylim(lo - 0.12 * span, hi)  # free strip for the note
-            side = "below" if base[-1] < lo else "above"
-            ax.text(0.01, 0.02, f"persistence {base[-1]:.3f} ({side} the axis)",
-                    fontsize=7.5, color=COLORS["text_2"], transform=ax.transAxes)
+            notes.append(f"{model} {base[-1]:.3f} "
+                         f"({'below' if base[-1] < lo else 'above'} the axis)")
+    if notes:  # free strip below everything drawn, lines included
+        bottom, top = ax.get_ylim()
+        ax.set_ylim(bottom - 0.12 * (top - bottom), top)
+        ax.text(0.01, 0.02, ";  ".join(notes), fontsize=7.5, color=COLORS["text_2"],
+                transform=ax.transAxes)
     _fraction_axis(ax, sorted({f for d in stats.values() for f in d}))
     return ax
 

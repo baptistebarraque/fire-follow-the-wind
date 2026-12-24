@@ -45,3 +45,4 @@ timestamp,run_name,model,augment_d4,split,n_samples,dtype,max_gap,mean_gap,max_g
 2026-12-23T18:35:03,unet_huygens_bce-w3.0_f1.0_s0_20261221-222800,unet_huygens,False,test,1689,float32,9.160e-01,1.173e-02,8.701e-01,8.792e-01,8.724e-01,7.807e-01,8.581e-01,8.517e-01,9.160e-01
 2026-12-23T18:35:39,unet_huygens_bce-w3.0_f1.0_s1_20261222-155141,unet_huygens,False,test,1689,float32,9.563e-01,9.287e-03,9.385e-01,8.399e-01,8.451e-01,8.670e-01,8.667e-01,8.796e-01,9.563e-01
 2026-12-23T18:35:51,unet_huygens_bce-w3.0_f1.0_s2_20261222-173650,unet_huygens,False,test,1689,float32,8.919e-01,1.107e-02,8.919e-01,8.169e-01,8.529e-01,7.080e-01,8.443e-01,8.654e-01,8.135e-01
+2026-12-24T10:32:14,position_bce-w3.0_f1.0_s0_20261224-103033,position,False,test,1689,float32,5.271e-01,4.021e-03,4.536e-01,5.271e-01,4.536e-01,2.703e-01,5.271e-01,4.536e-01,2.153e-01

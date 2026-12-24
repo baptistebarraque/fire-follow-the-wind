@@ -242,6 +242,27 @@ def test_persistence_and_dummy_models() -> None:
     assert build_model({"model": {"name": "dummy"}})(x).shape == (2, 1, 64, 64)
 
 
+def test_position_prior_fit() -> None:
+    model = build_model({"model": {"name": "position"}})
+    assert sum(p.numel() for p in model.parameters()) == 0
+    y = torch.zeros(4, 64, 64)
+    y[:, 30:34, 30:34] = 1          # always on fire at the centre
+    y[:2, 0, 0] = 1                 # half of the samples at a corner
+    valid = torch.ones(4, 64, 64, dtype=torch.bool)
+    valid[0, 0, 0] = False          # 1 fire out of 3 valid samples at that corner
+    model.fit([{"y": y[:2], "valid": valid[:2]}, {"y": y[2:], "valid": valid[2:]}])
+    prob = torch.sigmoid(model(torch.zeros(3, 12, 64, 64)))
+    assert prob.shape == (3, 1, 64, 64)
+    assert torch.allclose(prob[:, 0, 31, 31], torch.tensor(1.0), atol=1e-5)
+    assert prob[0, 0, 0, 0].item() == pytest.approx(1 / 3, abs=1e-5)
+    assert prob[0, 0, 10, 10].item() < 1e-5   # never on fire
+    # Same map for every sample, whatever the inputs; held in the state dict.
+    assert torch.equal(prob[0], prob[2])
+    loaded = build_model({"model": {"name": "position"}})
+    loaded.load_state_dict(model.state_dict())
+    assert torch.equal(loaded(torch.randn(1, 12, 64, 64)), model(torch.zeros(1, 12, 64, 64)))
+
+
 # ---- end-to-end runs -------------------------------------------------------------------
 
 
@@ -291,6 +312,15 @@ def test_persistence_is_evaluated_without_training(tmp_path) -> None:
     # FakeDataset: tomorrow = today grown downwind, so every changing pixel ignites, and
     # persistence never predicts an ignition.
     assert row["f1_changed"] == 0.0
+
+
+def test_position_prior_is_fitted_then_evaluated(tmp_path) -> None:
+    row = run(_fast_cfg(tmp_path, name="position", model={"name": "position"}))
+    assert row["n_params"] == 0 and row["best_epoch"] == 0
+    assert 0.0 < row["auc_pr"] <= 1.0
+    ckpt = torch.load(tmp_path / "runs" / row["run_name"] / "best.pt", weights_only=False)
+    assert ckpt["model"]["logit_map"].abs().sum() > 0   # fitted, not the initial zeros
+    build_model(ckpt["config"]).load_state_dict(ckpt["model"])
 
 
 def test_run_on_processed_data(tmp_path, fake_ndws) -> None:

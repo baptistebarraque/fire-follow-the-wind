@@ -30,6 +30,7 @@ import torch.nn.functional as F
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from src.constants import BASELINES  # noqa: E402
 from src.evaluate import build_split, load_checkpoint, make_loader, model_from_checkpoint  # noqa: E402
 from src.metrics import masked_auc_pr  # noqa: E402
 from src.train import predict  # noqa: E402
@@ -58,7 +59,7 @@ def main() -> None:
 
     with open(ROOT / "results" / "ablation.csv", newline="", encoding="utf-8") as f:
         runs = [r for r in csv.DictReader(f)
-                if r["model"] != "persistence" and float(r["fraction"]) == args.fraction]
+                if r["model"] not in BASELINES and float(r["fraction"]) == args.fraction]
     device = torch.device("cpu")
     loader, near, rows = None, None, []
     for r in runs:

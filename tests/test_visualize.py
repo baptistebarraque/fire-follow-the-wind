@@ -123,6 +123,7 @@ def test_curve_and_gain_stats(tmp_path):
     rows += [_row("unet", 0.1, 0, 0.9, loss="focal")]          # other loss: filtered out
     rows += [_row("unet", 1.0, 1, 0.5)]                         # re-run: the last row wins
     rows += [_row("persistence", 1.0, 0, 0.06)]
+    rows += [_row("position", 1.0, 0, 0.16)]                    # baseline: not a series
     rows += [_row("unet_huygens", 0.1, 0, 0.3, K=8)]            # non-default option
     path = tmp_path / "m.csv"
     _results_csv(path, rows)
@@ -131,6 +132,7 @@ def test_curve_and_gain_stats(tmp_path):
     assert stats[REFERENCE][1.0][2] == pytest.approx(0.5)      # max: the re-run
     assert stats[REFERENCE][0.1][0] == pytest.approx(0.215)    # mean of 0.21 and 0.22
     assert ("unet_huygens", False, (("K", "8"),)) in stats
+    assert not any(k[0] in ("persistence", "position") for k in stats)
     gains = gain_stats(kept, "auc_pr")
     assert gains[("equi", False, None)][0.1][0] == pytest.approx(0.05)
     assert REFERENCE not in gains

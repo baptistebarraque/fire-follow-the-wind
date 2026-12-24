@@ -2,7 +2,9 @@
 
 Reads ``<eval>/test_metrics.csv`` and ``<eval>/equivariance.csv`` (default
 ``results/kaggle_evaluation``) and keeps the runs of ``results/ablation.csv`` (the 45 runs
-of configs/ablation.yaml and the persistence, written by ``scripts/analyze_ablation.py``):
+of configs/ablation.yaml and the baselines, written by ``scripts/analyze_ablation.py``; the
+position prior is evaluated locally, ``python src/evaluate.py <state>/runs/position_*
+--out <eval>/test_metrics.csv --override data.dir=data/processed``):
 the other runs evaluated in the same state (weight decay test) are left out. Then:
 
 * writes ``results/ablation_test.csv`` (test metrics, threshold tuned on validation) and
@@ -35,6 +37,7 @@ import numpy as np  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from src.constants import BASELINES  # noqa: E402
 from src.visualize import COLORS, DPI, FIGURES, SERIES, _style_axis, figure_data_curves  # noqa: E402
 
 EVAL = ROOT / "results" / "kaggle_evaluation"
@@ -76,15 +79,15 @@ def keep(rows: list[dict], names: set[str]) -> list[dict]:
 
 
 def table(rows: list[dict]) -> dict:
-    """``{(model, fraction): {seed: row}}`` without the persistence."""
+    """``{(model, fraction): {seed: row}}`` without the baselines."""
     out: dict = defaultdict(dict)
     for r in rows:
-        if r["model"] != "persistence":
+        if r["model"] not in BASELINES:
             out[(name(r), float(r["fraction"]))][r["seed"]] = r
     return out
 
 
-def print_tables(val: dict, test: dict, persistence: dict | None) -> None:
+def print_tables(val: dict, test: dict, baselines: list[dict]) -> None:
     fractions = sorted({f for _, f in test})
     head = f"{'':14s}" + "".join(f"{100 * f:>16g} %" for f in fractions)
     for metric in METRICS:
@@ -95,8 +98,8 @@ def print_tables(val: dict, test: dict, persistence: dict | None) -> None:
                 v = np.array([float(r[metric]) for r in test[(m, f)].values()])
                 cells.append(f"{v.mean():.4f} ± {v.std(ddof=1):.4f}")
             print(f"{m:14s}" + "".join(f"{c:>18s}" for c in cells))
-        if persistence is not None:
-            print(f"{'persistence':14s}{float(persistence[metric]):>18.4f}")
+        for b in baselines:
+            print(f"{b['model']:14s}{float(b[metric]):>18.4f}")
     for ref, models in (("unet", MODELS[1:]), ("unet_huygens", ["equi_huygens"])):
         for split, t in (("validation", val), ("test", test)):
             print(f"\nAUC-PR, {split}: paired difference to {ref} (mean; per seed)\n{head}")
@@ -122,7 +125,7 @@ def figure_equivariance(rows: list[dict]) -> Path:
         _style_axis(ax, title, "|p(g·x) - g·p(x)| on probabilities, test split, every run")
         for i, m in enumerate(MODELS):
             label, color, marker = SERIES[SERIES_OF[m]]
-            v = [float(r[key]) for r in rows if r["model"] != "persistence" and name(r) == m]
+            v = [float(r[key]) for r in rows if r["model"] not in BASELINES and name(r) == m]
             jitter = np.linspace(-0.15, 0.15, len(v))
             ax.scatter(np.full(len(v), i) + jitter, v, s=30, color=color, marker=marker,
                        edgecolor="white", linewidth=0.8, zorder=3)
@@ -230,14 +233,14 @@ def main(eval_dir: Path = EVAL) -> None:
     print(f"-> {TEST_CSV.relative_to(ROOT)}, {EQ_CSV.relative_to(ROOT)} "
           f"({len(test_rows)} runs)")
 
-    persistence = next((r for r in test_rows if r["model"] == "persistence"), None)
+    baselines = [r for r in test_rows if r["model"] in BASELINES]
     test = table(test_rows)
-    print_tables(table(val_rows), test, persistence)
+    print_tables(table(val_rows), test, baselines)
     print_significance(test)
     print("\nequivariance gap (test): min..max over the runs")
     for m in MODELS + ["persistence"]:
         sel = [r for r in eq_rows if (r["model"] == m if m == "persistence" else
-                                      r["model"] != "persistence" and name(r) == m)]
+                                      r["model"] not in BASELINES and name(r) == m)]
         mean = [float(r["mean_gap"]) for r in sel]
         top = [float(r["max_gap"]) for r in sel]
         print(f"{m:14s} mean {min(mean):.1e}..{max(mean):.1e}   max {min(top):.1e}..{max(top):.1e}")

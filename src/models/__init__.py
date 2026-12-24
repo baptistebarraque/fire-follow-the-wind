@@ -41,6 +41,10 @@ def build_model(cfg: dict) -> nn.Module:
         from src.models.baselines import Persistence
 
         return Persistence()
+    if name == "position":
+        from src.models.baselines import PositionPrior
+
+        return PositionPrior()
     if name == "dummy":
         from src.models.baselines import DummyCNN
 
