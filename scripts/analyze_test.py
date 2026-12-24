@@ -10,8 +10,11 @@ the other runs evaluated in the same state (weight decay test) are left out. The
 * prints, per model and fraction, mean ± std over the seeds of the test metrics, the paired
   difference to the U-Net (same fraction and seed) on validation and on test, and the
   equivariance gaps;
-* writes ``results/figures/ablation_data_curves_test.png`` (as the validation figure) and
-  ``results/figures/ablation_equivariance.png`` (mean and maximum gap per model, log scale).
+* prints paired tests of the AUC-PR differences over the 9 (fraction, seed) pairs (bootstrap
+  interval, sign count, t-test and Wilcoxon if scipy is installed);
+* writes ``results/figures/ablation_data_curves_test.png`` (as the validation figure),
+  ``results/figures/ablation_equivariance.png`` (mean and maximum gap per model, log scale)
+  and ``results/figures/ablation_paired_test.png`` (paired differences per comparison).
 
 Usage: ``python scripts/analyze_test.py [eval folder]``
 """
@@ -137,6 +140,84 @@ def figure_equivariance(rows: list[dict]) -> Path:
     return path
 
 
+# Paired comparisons of the significance figure: (model, reference).
+COMPARISONS = [("unet_d4", "unet"), ("equi", "unet"), ("unet_huygens", "unet"),
+               ("equi_huygens", "unet"), ("equi_huygens", "unet_huygens")]
+FRACTION_COLORS = {0.1: "#84b9f3", 0.25: "#257de0", 1.0: "#0f4a96"}  # ordinal ramp
+SEED_MARKERS = {"0": "o", "1": "s", "2": "^"}
+
+
+def paired_differences(test: dict, model: str, ref: str) -> list[tuple[float, str, float]]:
+    """``[(fraction, seed, AUC-PR of model - AUC-PR of ref), ...]`` on the test split."""
+    return [(f, s, float(test[(model, f)][s]["auc_pr"]) - float(test[(ref, f)][s]["auc_pr"]))
+            for f in sorted({f for _, f in test}) for s in sorted(test[(model, f)])]
+
+
+def bootstrap_ci(d: np.ndarray, n: int = 20000, seed: int = 0) -> tuple[float, float]:
+    """95 % percentile bootstrap interval of the mean of ``d``."""
+    rng = np.random.default_rng(seed)
+    means = rng.choice(d, size=(n, d.size)).mean(axis=1)
+    lo, hi = np.percentile(means, [2.5, 97.5])
+    return float(lo), float(hi)
+
+
+def print_significance(test: dict) -> None:
+    """Paired tests over the (fraction, seed) pairs: they are not independent (nested
+    subsets, same seeds) and several comparisons are made: read the p-values as a guide."""
+    try:
+        from scipy import stats
+    except ImportError:
+        stats = None
+    print("\nAUC-PR (test): paired difference over the 9 (fraction, seed) pairs")
+    for model, ref in COMPARISONS:
+        d = np.array([x for _, _, x in paired_differences(test, model, ref)])
+        lo, hi = bootstrap_ci(d)
+        line = (f"{model:13s} - {ref:12s} mean {d.mean():+.4f}  bootstrap 95 % "
+                f"[{lo:+.4f}, {hi:+.4f}]  sign {(d > 0).sum()}+/{(d < 0).sum()}-")
+        if stats is not None:
+            line += (f"  t-test p={stats.ttest_1samp(d, 0).pvalue:.3f}  Wilcoxon "
+                     f"p={stats.wilcoxon(d).pvalue:.3f}")
+        print(line)
+
+
+def figure_paired(test: dict) -> Path:
+    """Paired test differences, one dot per (fraction, seed), mean and bootstrap 95 % CI."""
+    fig, ax = plt.subplots(figsize=(9.5, 4.4))
+    _style_axis(ax, "Test AUC-PR: paired difference to the reference model",
+                "one dot per (fraction, seed): same training subset and seed; "
+                "bar: mean and bootstrap 95 % interval")
+    ax.axhline(0, color=COLORS["text_2"], linewidth=1.2, zorder=1)
+    labels = []
+    for i, (model, ref) in enumerate(COMPARISONS):
+        pairs = paired_differences(test, model, ref)
+        for j, (f, s, x) in enumerate(pairs):
+            ax.scatter(i - 0.2 + 0.4 * j / (len(pairs) - 1), x, s=34,
+                       color=FRACTION_COLORS.get(f, COLORS["text_2"]),
+                       marker=SEED_MARKERS.get(s, "o"), edgecolor="white", linewidth=0.8,
+                       zorder=3)
+        d = np.array([x for _, _, x in pairs])
+        lo, hi = bootstrap_ci(d)
+        ax.vlines(i + 0.32, lo, hi, color=COLORS["text"], linewidth=2, zorder=2)
+        ax.scatter(i + 0.32, d.mean(), s=40, color=COLORS["text"], zorder=3)
+        ax.annotate(f"{d.mean():+.3f}", (i + 0.38, d.mean()), va="center", fontsize=8,
+                    color=COLORS["text"])
+        labels.append(f"{SERIES[SERIES_OF[model]][0]}\n− {SERIES[SERIES_OF[ref]][0]}")
+    ax.set_xticks(range(len(COMPARISONS)), labels, fontsize=7.5)
+    ax.set_xlim(-0.5, len(COMPARISONS) - 0.3)
+    ax.set_ylabel("Δ AUC-PR (test)", fontsize=8, color=COLORS["text_2"])
+    handles = [plt.Line2D([], [], marker="o", linestyle="", color=c, label=f"{100 * f:g} %")
+               for f, c in FRACTION_COLORS.items()]
+    handles += [plt.Line2D([], [], marker=m, linestyle="", color=COLORS["text_2"],
+                           label=f"seed {s}") for s, m in SEED_MARKERS.items()]
+    fig.legend(handles=handles, loc="lower center", ncol=len(handles), frameon=False,
+               fontsize=8, labelcolor=COLORS["text"])
+    fig.tight_layout(rect=(0, 0.07, 1, 1))
+    path = FIGURES / "ablation_paired_test.png"
+    fig.savefig(path, dpi=DPI, facecolor="white")
+    plt.close(fig)
+    return path
+
+
 def main(eval_dir: Path = EVAL) -> None:
     _, val_rows = read(VAL_CSV)
     names = {r["run_name"] for r in val_rows}
@@ -150,7 +231,9 @@ def main(eval_dir: Path = EVAL) -> None:
           f"({len(test_rows)} runs)")
 
     persistence = next((r for r in test_rows if r["model"] == "persistence"), None)
-    print_tables(table(val_rows), table(test_rows), persistence)
+    test = table(test_rows)
+    print_tables(table(val_rows), test, persistence)
+    print_significance(test)
     print("\nequivariance gap (test): min..max over the runs")
     for m in MODELS + ["persistence"]:
         sel = [r for r in eq_rows if (r["model"] == m if m == "persistence" else
@@ -162,7 +245,7 @@ def main(eval_dir: Path = EVAL) -> None:
     FIGURES.mkdir(parents=True, exist_ok=True)
     for path in (figure_data_curves(TEST_CSV, FIGURES / "ablation_data_curves_test.png",
                                     split="test"),
-                 figure_equivariance(eq_rows)):
+                 figure_equivariance(eq_rows), figure_paired(test)):
         print(f"-> {Path(path).relative_to(ROOT)}")
 
 
