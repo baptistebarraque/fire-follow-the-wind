@@ -123,6 +123,7 @@ def test_curve_and_gain_stats(tmp_path):
     rows += [_row("unet", 0.1, 0, 0.9, loss="focal")]          # other loss: filtered out
     rows += [_row("unet", 1.0, 1, 0.5)]                         # re-run: the last row wins
     rows += [_row("persistence", 1.0, 0, 0.06)]
+    rows += [_row("position", 1.0, 0, 0.16)]                    # baseline: not a series
     rows += [_row("unet_huygens", 0.1, 0, 0.3, K=8)]            # non-default option
     path = tmp_path / "m.csv"
     _results_csv(path, rows)
@@ -131,6 +132,7 @@ def test_curve_and_gain_stats(tmp_path):
     assert stats[REFERENCE][1.0][2] == pytest.approx(0.5)      # max: the re-run
     assert stats[REFERENCE][0.1][0] == pytest.approx(0.215)    # mean of 0.21 and 0.22
     assert ("unet_huygens", False, (("K", "8"),)) in stats
+    assert not any(k[0] in ("persistence", "position") for k in stats)
     gains = gain_stats(kept, "auc_pr")
     assert gains[("equi", False, None)][0.1][0] == pytest.approx(0.05)
     assert REFERENCE not in gains
@@ -147,6 +149,21 @@ def test_pick_samples_skips_near_duplicates():
     y[1, 2:10, 2:9] = 1      # same fire as sample 0
     y[2, 12:15, 12:15] = 1   # another fire, smaller
     assert pick_samples(x, y, 2) == [0, 2]
+
+
+def test_pick_samples_typical():
+    # New fire pixels: 1, 4, 9, 16, 25 (median 9); sample 5 has no fire on day J, sample 6
+    # no new fire: neither is a candidate.
+    x = np.zeros((7, 12, 16, 16))
+    y = np.zeros((7, 16, 16))
+    for i, side in enumerate([1, 2, 3, 4, 5]):
+        x[i, PREV_FIRE_IDX, 15, 15] = 1
+        y[i, :side, :side] = 1
+    y[5, :3, :3] = 1
+    x[6, PREV_FIRE_IDX, 0, 0] = y[6, 0, 0] = 1
+    assert pick_samples(x, y, 3, max_overlap=1.0, kind="typical") == [2, 1, 3]
+    with pytest.raises(ValueError):
+        pick_samples(x, y, 3, kind="median")
 
 
 @pytest.mark.parametrize("name", ["unet", "unet_huygens"])

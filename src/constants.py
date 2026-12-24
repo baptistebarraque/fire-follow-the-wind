@@ -25,5 +25,9 @@ RAW_KEYS = [
 
 H = W = 64
 
+# Models without trainable parameter (``model.name``), evaluated by ``train.py`` like the
+# others: reference lines of the results tables and figures, not series of an ablation.
+BASELINES = ("persistence", "position")
+
 # Normalization statistics written by src/prepare_data.py next to the processed arrays.
 NORM_STATS_FILE = "norm_stats.json"

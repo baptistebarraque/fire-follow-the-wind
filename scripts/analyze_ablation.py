@@ -6,7 +6,10 @@ Reads the sweep state left by the Kaggle notebook (``<state>/metrics.csv`` and
 * writes ``results/ablation.csv``: the 45 runs of the ablation, matched on their
   ``config.yaml`` with the rule of ``train.py --skip-done`` (other runs restored into the
   same state, e.g. the weight decay test, have the same columns and are left out), and
-  the persistence baseline;
+  the last row of each baseline of ``src.constants.BASELINES`` found in
+  ``<state>/metrics.csv`` (persistence; position prior, run locally with
+  ``python src/train.py --config configs/position.yaml --override out.dir=<state>/runs
+  --override out.metrics_csv=<state>/metrics.csv``, it needs no GPU);
 * prints, per model and fraction, mean ± std over the seeds of the validation metrics,
   the best epochs, and the paired difference to the U-Net (same fraction and seed: same
   training subset and initialization seed);
@@ -34,6 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src import kaggle_utils as ku  # noqa: E402
+from src.constants import BASELINES  # noqa: E402
 from src.train import CSV_COLUMNS  # noqa: E402
 from src.visualize import (  # noqa: E402
     COLORS,
@@ -67,8 +71,9 @@ def sweep_rows(state: Path) -> list[tuple[dict, dict]]:
 def write_csv(status: list[tuple[dict, dict]], state: Path) -> list[dict]:
     rows = [row for _, row in status]
     with open(state / "metrics.csv", newline="", encoding="utf-8") as f:
-        persistence = [r for r in csv.DictReader(f) if r["model"] == "persistence"]
-    rows = persistence[-1:] + rows
+        state_rows = list(csv.DictReader(f))
+    baselines = [[r for r in state_rows if r["model"] == m][-1:] for m in BASELINES]
+    rows = [r for b in baselines for r in b] + rows
     with open(CSV_OUT, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=CSV_COLUMNS, extrasaction="ignore")
         writer.writeheader()
@@ -143,8 +148,9 @@ def figure_training_curves(status: list[tuple[dict, dict]], state: Path) -> Path
 
 def main(state: Path = STATE) -> None:
     status = sweep_rows(state)
-    write_csv(status, state)
-    print(f"-> {CSV_OUT.relative_to(ROOT)} ({len(status)} runs + persistence)")
+    rows = write_csv(status, state)
+    found = sorted({r["model"] for r in rows} & set(BASELINES))
+    print(f"-> {CSV_OUT.relative_to(ROOT)} ({len(status)} runs + {', '.join(found)})")
     print_tables(status)
     FIGURES.mkdir(parents=True, exist_ok=True)
     paths = [figure_data_curves(CSV_OUT, FIGURES / "ablation_data_curves.png"),

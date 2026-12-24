@@ -5,8 +5,10 @@ One loop for all architectures: every model maps ``x`` (B, 12, 64, 64) to a logi
 ``data.augment_d4``, ``train.*``). Same loss, same budget, same selection and same metrics
 for all: only the model changes between two runs of a comparison.
 
-* A model without trainable parameter (``persistence``) is only evaluated, through the same
-  code path, so that the baseline lands in the same results table.
+* A model without trainable parameter (``persistence``, ``position``) is only evaluated,
+  through the same code path, so that the baseline lands in the same results table; a
+  model with a ``fit`` method (``position``) is first fitted in closed form on the train
+  split.
 * The best epoch is chosen on the validation **AUC-PR** (threshold-free, comparable across
   losses), never on the loss. The F1 threshold is tuned on validation for that epoch.
 * Budget: ``train.epochs`` epochs, raised to make at least ``train.min_steps`` optimizer
@@ -581,7 +583,11 @@ def run(cfg: dict, dry_run: bool = False) -> dict:
 
     ckpt = {"config": cfg, "run_name": run_name}
     if n_params == 0:
-        print("  no trainable parameter: evaluation only")
+        if hasattr(model, "fit"):
+            print("  no trainable parameter: fitted in closed form on the train split")
+            model.fit(DataLoader(train_ds, shuffle=False, **loader_kw), max_train)
+        else:
+            print("  no trainable parameter: evaluation only")
         best = evaluate(predict(model, val_loader, device, max_val), loss_fn)
         best_epoch = 0
         torch.save({**ckpt, "model": model.state_dict(), "epoch": 0, "val": best},

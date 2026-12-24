@@ -1,0 +1,5 @@
+# Baseline: tomorrow's fire = the training frequency of fire on day J+1 at each pixel,
+# whatever the inputs (NDWS patches are centred on the fire). Fitted in closed form on the
+# train split by train.py, then evaluated: no training.
+name: position
+model: {name: position}
