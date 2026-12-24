@@ -1,0 +1,31 @@
+# Options of contribution B (unet_huygens) at 100 % of the data, 3 seeds: 2 x 2 design,
+# spontaneous ignition x D4 augmentation (each one alone, and both).
+#
+# Spontaneous ignition (model.spot_ignition): the propagation moves the fire by at most K
+# pixels, so a pixel farther than K = 16 pixels from the day-J fire gets logit -30. The reach
+# decomposition (scripts/huygens_gap.py) found that unet_huygens matches the U-Net on the
+# pixels within reach and loses all its global gap on the others (11 % of the fire pixels of
+# validation, 10 % of test): AUC-PR 0.003 there (chance level) against 0.16 for the U-Net.
+# With spot_ignition, a learned field s(x) (initial value 1e-3) lets fire appear anywhere:
+# 1 - m <- (1 - m)(1 - s).
+# Caveat: NDWS patches are centred on the fire (configs/position.yaml), so s(x) may learn
+# "the centre burns" rather than physics: check the maps of s, not only the AUC-PR.
+#
+# D4 augmentation (data.augment_d4): in the main ablation, it is the only setting that
+# kept the U-Net from overfitting (mean of the last 5 epochs at 100 %: 0.283 against 0.218),
+# and unet_huygens overfits too (best epochs 6-13 of 30 in configs/ablation_k.yaml). Same
+# cost per run as without augmentation.
+#
+# Choice on the validation AUC-PR only. Without both options: the setting of the main
+# ablation (configs/ablation.yaml): run in the same state (out.dir, out.metrics_csv),
+# --skip-done takes those 3 runs as finished; 9 new runs (about 14 min each on Kaggle).
+configs:
+  - configs/unet_huygens.yaml
+variants:
+  - {model.spot_ignition: false, data.augment_d4: false}
+  - {model.spot_ignition: true, data.augment_d4: false}
+  - {model.spot_ignition: false, data.augment_d4: true}
+  - {model.spot_ignition: true, data.augment_d4: true}
+grid:
+  data.fraction: [1.0]
+  seed: [0, 1, 2]
