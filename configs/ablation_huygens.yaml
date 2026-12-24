@@ -1,5 +1,5 @@
-# Options of contribution B (unet_huygens) at 100 % of the data, 3 seeds: 2 x 2 design,
-# spontaneous ignition x D4 augmentation (each one alone, and both).
+# Options of contribution B (unet_huygens) at 10, 25 and 100 % of the data, 3 seeds:
+# 2 x 2 design, spontaneous ignition x D4 augmentation (each one alone, and both).
 #
 # Spontaneous ignition (model.spot_ignition): the propagation moves the fire by at most K
 # pixels, so a pixel farther than K = 16 pixels from the day-J fire gets logit -30. The reach
@@ -13,12 +13,14 @@
 #
 # D4 augmentation (data.augment_d4): in the main ablation, it is the only setting that
 # kept the U-Net from overfitting (mean of the last 5 epochs at 100 %: 0.283 against 0.218),
-# and unet_huygens overfits too (best epochs 6-13 of 30 in configs/ablation_k.yaml). Same
-# cost per run as without augmentation.
+# and unet_huygens overfits too (best epochs 6-13 of 30 in configs/ablation_k.yaml). A
+# regularizer should help most when data is scarce: hence the three fractions, as in the
+# main ablation. Same cost per run as without augmentation.
 #
 # Choice on the validation AUC-PR only. Without both options: the setting of the main
 # ablation (configs/ablation.yaml): run in the same state (out.dir, out.metrics_csv),
-# --skip-done takes those 3 runs as finished; 9 new runs (about 14 min each on Kaggle).
+# --skip-done takes those 9 runs as finished; 27 new runs, about 4 h 40 on a Kaggle GPU
+# (per run: 10.8 min at 10 %, 5.8 min at 25 %, 13.6 min at 100 %).
 configs:
   - configs/unet_huygens.yaml
 variants:
@@ -27,5 +29,5 @@ variants:
   - {model.spot_ignition: false, data.augment_d4: true}
   - {model.spot_ignition: true, data.augment_d4: true}
 grid:
-  data.fraction: [1.0]
+  data.fraction: [0.1, 0.25, 1.0]
   seed: [0, 1, 2]

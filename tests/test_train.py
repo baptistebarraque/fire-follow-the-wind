@@ -164,23 +164,24 @@ def test_ablation_k_file() -> None:
 
 
 def test_ablation_huygens_file() -> None:
-    """configs/ablation_huygens.yaml: unet_huygens at 100 %, spot_ignition x augment_d4
-    (2 x 2) x 3 seeds, every variant at seed 0 first. The runs without either option are
-    those of the main ablation (same config up to the paths), so --skip-done does not
-    train them twice: 9 new runs."""
+    """configs/ablation_huygens.yaml: unet_huygens at 10, 25 and 100 %, spot_ignition x
+    augment_d4 (2 x 2) x 3 seeds, every variant of a (fraction, seed) before the next one.
+    The runs without either option are those of the main ablation (same config up to the
+    paths), so --skip-done does not train them twice: 27 new runs."""
     runs = expand_ablation(load_yaml(CONFIGS / "ablation_huygens.yaml"))
     cfgs = [build_config(c, dotted_to_nested(flat)) for c, flat in runs]
-    key = [(c["seed"], c["model"]["spot_ignition"], c["data"]["augment_d4"]) for c in cfgs]
-    assert key == [(s, spot, d4) for s in (0, 1, 2)
-                   for spot, d4 in ((False, False), (True, False), (False, True), (True, True))]
-    assert {(c["name"], c["model"]["name"], c["data"]["fraction"], c["model"]["K"])
-            for c in cfgs} == {("unet_huygens", "unet_huygens", 1.0, 16)}
+    variants = ((False, False), (True, False), (False, True), (True, True))
+    key = [(c["data"]["fraction"], c["seed"], c["model"]["spot_ignition"],
+            c["data"]["augment_d4"]) for c in cfgs]
+    assert key == [(f, s, spot, d4) for f in (0.1, 0.25, 1.0) for s in (0, 1, 2)
+                   for spot, d4 in variants]
+    assert {(c["name"], c["model"]["name"], c["model"]["K"]) for c in cfgs} == {
+        ("unet_huygens", "unet_huygens", 16)}
     main_runs = [build_config(c, dotted_to_nested(flat))
                  for c, flat in expand_ablation(load_yaml(CONFIGS / "ablation.yaml"))]
     main_keys = [comparable_config(c) for c in main_runs]
-    shared = [c for c in cfgs if comparable_config(c) in main_keys]
-    assert [(c["seed"], c["model"]["spot_ignition"], c["data"]["augment_d4"])
-            for c in shared] == [(0, False, False), (1, False, False), (2, False, False)]
+    shared = [k for c, k in zip(cfgs, key, strict=True) if comparable_config(c) in main_keys]
+    assert shared == [(f, s, False, False) for f in (0.1, 0.25, 1.0) for s in (0, 1, 2)]
 
 
 def test_weight_decay_file() -> None:
