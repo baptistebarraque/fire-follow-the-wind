@@ -19,11 +19,13 @@ Command line (from the repository root)::
     python src/visualize.py curves --csv results/test_metrics.csv --split test
     python src/visualize.py fields runs/<run_name>                  # test split, 4 samples
     python src/visualize.py fields runs/<run_name> --indices 12 40 --split val
+    python src/visualize.py fields runs/<run_name> --samples typical  # median new fire
     python src/visualize.py fields results/kaggle/runs/<run_name> --override data.dir=data/processed
 
 ``curves`` keeps the rows of one loss (``--loss``, default the chosen ``bce-w3.0``) and,
 for a repeated (model, fraction, seed), the last row of the file. ``fields`` shows, for the
-samples with the most new fire pixels (or ``--indices``): the input (fire masks and wind),
+samples with the most new fire pixels (``--samples hard``, the default), with the median
+number (``--samples typical``) or ``--indices``: the input (fire masks and wind),
 R(x) and w(x) for a Huygens model, and the predicted probability.
 """
 
@@ -434,17 +436,40 @@ def _raw_split(cfg: dict, split: str, dataset) -> tuple[np.ndarray, np.ndarray]:
             np.load(data_dir / f"{split}_y.npy", mmap_mode="r"))
 
 
+# Kinds of samples of the fields figure, and how its title names them.
+SAMPLE_KINDS = {
+    "hard": "hard examples: most new fire pixels",
+    "typical": "typical examples: median number of new fire pixels",
+}
+
+
 def pick_samples(x_raw: np.ndarray, y_raw: np.ndarray, n: int,
-                 max_overlap: float = 0.3) -> list[int]:
-    """Indices of ``n`` samples with many new fire pixels (burning on day J+1, not on day
-    J), the most first, skipping near-duplicates: NDWS holds overlapping patches of the
+                 max_overlap: float = 0.3, kind: str = "hard") -> list[int]:
+    """Indices of ``n`` samples, ranked by their number of new fire pixels (burning on day
+    J+1, not on day J), skipping near-duplicates: NDWS holds overlapping patches of the
     same fire, so a sample whose day-J+1 fire mask has an IoU above ``max_overlap`` with
-    an already chosen one, at the best relative shift, is left out."""
+    an already chosen one, at the best relative shift, is left out.
+
+    ``kind="hard"``: the most new fire pixels first (large jumps of the fire, where the
+    models are the weakest). ``kind="typical"``: among the samples with fire on day J and
+    new fire on day J+1, the closest to the median number of new fire pixels first."""
+    if kind not in SAMPLE_KINDS:
+        raise ValueError(f"unknown kind of samples {kind!r}, expected one of "
+                         f"{sorted(SAMPLE_KINDS)}")
     ys = [(np.asarray(y_raw[i]) == 1) for i in range(len(y_raw))]
-    new = np.array([int((y & (np.asarray(x_raw[i, PREV_FIRE_IDX]) != 1)).sum())
-                    for i, y in enumerate(ys)])
+    prev = [(np.asarray(x_raw[i, PREV_FIRE_IDX]) == 1) for i in range(len(y_raw))]
+    new = np.array([int((y & ~p).sum()) for y, p in zip(ys, prev, strict=True)])
+    if kind == "hard":
+        order = np.argsort(-new, kind="stable")
+    else:
+        candidates = (new > 0) & np.array([p.any() for p in prev], dtype=bool)
+        if not candidates.any():
+            return []
+        median = np.median(new[candidates])
+        order = np.argsort(np.where(candidates, np.abs(new - median), np.inf), kind="stable")
+        order = order[candidates[order]]
     chosen: list[int] = []
-    for i in np.argsort(-new, kind="stable"):
+    for i in order:
         if len(chosen) == n or new[i] == 0:
             break
         if all(_max_shifted_iou(ys[i], ys[j]) <= max_overlap for j in chosen):
@@ -470,11 +495,12 @@ def _max_shifted_iou(a: np.ndarray, b: np.ndarray) -> float:
 
 def figure_fields(run_dir: str | Path, out: str | Path | None = None, split: str = "test",
                   n: int = 4, indices: list[int] | None = None, device: str = "cpu",
-                  overrides: dict | None = None) -> Path:
+                  overrides: dict | None = None, kind: str = "hard") -> Path:
     """For a few samples of ``split``: the input (fire masks and wind), R(x) and w(x) for
     a Huygens model, and the predicted probability of the best checkpoint of ``run_dir``.
-    ``overrides`` (nested) change the stored config, e.g. the data folder of a run trained
-    on another machine (``evaluate.run_overrides``)."""
+    The samples are ``indices``, or else ``n`` samples of ``kind`` (see ``pick_samples``),
+    named in the title. ``overrides`` (nested) change the stored config, e.g. the data
+    folder of a run trained on another machine (``evaluate.run_overrides``)."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -490,7 +516,10 @@ def figure_fields(run_dir: str | Path, out: str | Path | None = None, split: str
     model = model_from_checkpoint(ckpt, dev)
     dataset = build_split(cfg, split)
     x_raw, y_raw = _raw_split(cfg, split, dataset)
-    indices = list(indices) if indices else pick_samples(x_raw, y_raw, n)
+    if indices:
+        indices, label = list(indices), "selected samples"
+    else:
+        indices, label = pick_samples(x_raw, y_raw, n, kind=kind), SAMPLE_KINDS[kind]
 
     x = torch.stack([dataset[i]["x"] for i in indices]).to(dev)
     huygens = hasattr(model, "physical_fields")
@@ -538,9 +567,10 @@ def figure_fields(run_dir: str | Path, out: str | Path | None = None, split: str
                               linestyle="", markersize=10, label="learned w (u, v)"))
     fig.legend(handles=handles, loc="outside lower center", ncol=4, frameon=False,
                fontsize=7.5)
-    fig.suptitle(f"{ckpt['run_name']} ({split} split, epoch {ckpt['epoch']})",
+    fig.suptitle(f"{ckpt['run_name']} ({split} split, epoch {ckpt['epoch']})\n{label}",
                  fontsize=10, color=COLORS["text"])
-    out = Path(out) if out else FIGURES / f"fields_{ckpt['run_name']}_{split}.png"
+    suffix = "" if kind == "hard" or label == "selected samples" else f"_{kind}"
+    out = Path(out) if out else FIGURES / f"fields_{ckpt['run_name']}_{split}{suffix}.png"
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, dpi=DPI, facecolor="white")
     plt.close(fig)
@@ -566,7 +596,10 @@ def main(argv: list[str] | None = None) -> Path:
     f = sub.add_parser("fields", help="R(x), w(x) and predictions of a trained run")
     f.add_argument("run", help="run folder (with best.pt)")
     f.add_argument("--split", choices=["test", "val"], default="test")
-    f.add_argument("--n", type=int, default=4, help="number of samples (most new fire)")
+    f.add_argument("--n", type=int, default=4, help="number of samples")
+    f.add_argument("--samples", choices=sorted(SAMPLE_KINDS), default="hard",
+                   help="hard: most new fire pixels; typical: median number of new fire "
+                        "pixels (ignored with --indices)")
     f.add_argument("--indices", type=int, nargs="+", default=None)
     f.add_argument("--device", default="cpu")
     f.add_argument("--out", default=None)
@@ -586,7 +619,7 @@ def main(argv: list[str] | None = None) -> Path:
     else:
         path = figure_fields(_cli_path(args.run), args.out and resolve_path(args.out),
                              args.split, args.n, args.indices, args.device,
-                             parse_overrides(args.override))
+                             parse_overrides(args.override), args.samples)
     print(f"wrote {path}")
     return path
 

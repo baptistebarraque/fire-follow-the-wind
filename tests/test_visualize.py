@@ -149,6 +149,21 @@ def test_pick_samples_skips_near_duplicates():
     assert pick_samples(x, y, 2) == [0, 2]
 
 
+def test_pick_samples_typical():
+    # New fire pixels: 1, 4, 9, 16, 25 (median 9); sample 5 has no fire on day J, sample 6
+    # no new fire: neither is a candidate.
+    x = np.zeros((7, 12, 16, 16))
+    y = np.zeros((7, 16, 16))
+    for i, side in enumerate([1, 2, 3, 4, 5]):
+        x[i, PREV_FIRE_IDX, 15, 15] = 1
+        y[i, :side, :side] = 1
+    y[5, :3, :3] = 1
+    x[6, PREV_FIRE_IDX, 0, 0] = y[6, 0, 0] = 1
+    assert pick_samples(x, y, 3, max_overlap=1.0, kind="typical") == [2, 1, 3]
+    with pytest.raises(ValueError):
+        pick_samples(x, y, 3, kind="median")
+
+
 @pytest.mark.parametrize("name", ["unet", "unet_huygens"])
 def test_figure_fields(tmp_path, name):
     cfg = build_config(ROOT / "configs" / "dummy.yaml", {
