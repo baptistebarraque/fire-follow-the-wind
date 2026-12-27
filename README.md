@@ -1,6 +1,6 @@
 # Fire Follows the Wind
 
-**Wind-Equivariant Networks with Differentiable Huygens Propagation for Wildfire Spread Prediction**
+**Equivariant Networks with Differentiable Huygens Propagation for Wildfire Spread Prediction**
 
 Deep Learning course project (3A MDS, CentraleSupélec, 2026-2027).
 

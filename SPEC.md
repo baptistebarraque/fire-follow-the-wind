@@ -1,6 +1,6 @@
 # SPEC.md — Fire Follows the Wind
 
-**Wind-Equivariant Networks with Differentiable Huygens Propagation for Wildfire Spread Prediction**
+**Equivariant Networks with Differentiable Huygens Propagation for Wildfire Spread Prediction**
 
 ---
 
