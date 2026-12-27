@@ -1,0 +1,26 @@
+# Contribution A with little data: U-Net, U-Net + D4 augmentation and D4-equivariant U-Net
+# at 5 % and 2 % of the train split (749 and 300 samples), 3 seeds.
+#
+# Question: does the D4 symmetry (learned from augmented data or imposed by the
+# architecture) help more when data is scarce? In the main ablation (configs/ablation.yaml,
+# validation AUC-PR, paired difference to the U-Net, mean of 3 seeds), the augmentation
+# gives +0.005 at 10 % (3 seeds out of 3), 0.000 at 25 %, -0.008 at 100 %; the equivariant
+# U-Net +0.002, -0.010, -0.015. The trend fits the data-efficiency hypothesis, but every
+# gap is below the noise between reruns (0.01). Smaller fractions tell whether the gain
+# grows as data shrinks. Choice on the validation only, as in the main ablation; together
+# with its 10, 25 and 100 % runs, the data curves span 2 % to 100 %.
+#
+# Same protocol as the main ablation (base.yaml): train.min_steps = 1740 raises the epochs
+# to 159 at 5 % (11 full batches of 64) and 435 at 2 % (4 batches). The validation of every
+# epoch then dominates the cost: about 21 min per run at 5 % and 55 min at 2 % for unet and
+# unet_d4, 32 and 75 min for equi (epoch times of the main ablation on a Kaggle T4), so
+# about 3 h 40 for 5 % and 9 h 15 for 2 %. Order: 5 % first, every model at seed 0, then
+# seed 1, then seed 2, so a sweep cut short holds complete comparisons. To run 5 % only:
+# train.py --ablation configs/ablation_low_data.yaml --only data.fraction=0.05 --skip-done
+configs:
+  - configs/unet.yaml
+  - configs/unet_d4.yaml
+  - configs/equi.yaml
+grid:
+  data.fraction: [0.05, 0.02]
+  seed: [0, 1, 2]

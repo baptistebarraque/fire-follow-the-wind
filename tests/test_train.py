@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import csv
 
 import pytest
@@ -72,8 +73,8 @@ def test_parse_overrides() -> None:
         parse_overrides(["seed"])
 
 
-ABLATION_FILES = ("ablation", "ablation_huygens", "ablation_k", "loss_comparison",
-                  "weight_decay")
+ABLATION_FILES = ("ablation", "ablation_huygens", "ablation_k", "ablation_low_data",
+                  "loss_comparison", "weight_decay")
 
 
 @pytest.mark.parametrize("path", sorted(p for p in CONFIGS.glob("*.yaml")
@@ -182,6 +183,26 @@ def test_ablation_huygens_file() -> None:
     main_keys = [comparable_config(c) for c in main_runs]
     shared = [k for c, k in zip(cfgs, key, strict=True) if comparable_config(c) in main_keys]
     assert shared == [(f, s, False, False) for f in (0.1, 0.25, 1.0) for s in (0, 1, 2)]
+
+
+def test_ablation_low_data_file() -> None:
+    """configs/ablation_low_data.yaml: unet, unet_d4 and equi at 5 % then 2 %, 3 seeds,
+    every model of a (fraction, seed) before the next one; the settings of the main
+    ablation apart from the fraction (no run in common: --skip-done trains all 18)."""
+    runs = expand_ablation(load_yaml(CONFIGS / "ablation_low_data.yaml"))
+    cfgs = [build_config(c, dotted_to_nested(flat)) for c, flat in runs]
+    key = [(c["data"]["fraction"], c["seed"], c["name"]) for c in cfgs]
+    assert key == [(f, s, m) for f in (0.05, 0.02) for s in (0, 1, 2)
+                   for m in ("unet", "unet_d4", "equi")]
+    main_runs = [build_config(c, dotted_to_nested(flat))
+                 for c, flat in expand_ablation(load_yaml(CONFIGS / "ablation.yaml"))]
+    main = {(c["name"], c["seed"]): c for c in main_runs if c["data"]["fraction"] == 0.1}
+    for c in cfgs:
+        ref = copy.deepcopy(main[(c["name"], c["seed"])])
+        ref["data"]["fraction"] = c["data"]["fraction"]
+        assert comparable_config(c) == comparable_config(ref)
+    assert [num_epochs(c["train"], subset_size(14979, c["data"]["fraction"]))
+            for c in cfgs[::9]] == [159, 435]
 
 
 def test_weight_decay_file() -> None:
