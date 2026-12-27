@@ -28,3 +28,6 @@ __pycache__/
 .DS_Store
 .vscode/
 .idea/
+
+# Kaggle sweep states downloaded locally (checkpoints, run folders)
+results/kaggle_*/
