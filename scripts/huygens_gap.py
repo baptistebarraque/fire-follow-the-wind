@@ -12,6 +12,12 @@ ablation (``results/ablation.csv`` + the run folders of the sweep state). Compar
 models on ``near`` tells whether the Huygens models are behind on what the physics can
 model, or only on the fire it cannot reach.
 
+Other runs (``--csv``, one or more results CSVs, and ``--state``, the sweep states holding
+their folders), e.g. the options of unet_huygens (configs/ablation_huygens.yaml)::
+
+    python scripts/huygens_gap.py --csv results/ablation.csv results/ablation_huygens.csv
+        --state results/kaggle_train_ablation results/kaggle_2x2D4 --out <file>
+
 Usage: ``python scripts/huygens_gap.py [--split val|test] [--fraction 1.0]
 [--state results/kaggle_train_ablation]``
 """
@@ -38,6 +44,23 @@ from src.train import predict  # noqa: E402
 MODELS = ["unet", "unet_d4", "equi", "unet_huygens", "equi_huygens"]
 
 
+def run_label(row: dict) -> str:
+    """``unet_d4`` for the U-Net with D4 augmentation; a Huygens model gets ``+spot`` and
+    ``+d4`` for its options (``unet_huygens+spot+d4``)."""
+    aug = row["augment_d4"] == "True"
+    if row["model"] in ("unet_huygens", "equi_huygens"):
+        return (row["model"] + ("+spot" if row["spot_ignition"] == "True" else "")
+                + ("+d4" if aug else ""))
+    return "unet_d4" if aug and row["model"] == "unet" else row["model"]
+
+
+def run_dir(name: str, states: list[Path]) -> Path:
+    for state in states:
+        if (state / "runs" / name / "best.pt").exists():
+            return state / "runs" / name
+    raise FileNotFoundError(f"no folder of run {name} in {[str(s) for s in states]}")
+
+
 def reach_mask(prev: torch.Tensor, k: int) -> torch.Tensor:
     """(N, H, W) bool: within ``k`` pixels (Chebyshev) of a day-J fire pixel."""
     fire = (prev > 0.5).float().unsqueeze(1)
@@ -47,7 +70,10 @@ def reach_mask(prev: torch.Tensor, k: int) -> torch.Tensor:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--fraction", type=float, default=1.0)
-    p.add_argument("--state", default=str(ROOT / "results" / "kaggle_train_ablation"))
+    p.add_argument("--state", nargs="+", default=[str(ROOT / "results" / "kaggle_train_ablation")],
+                   help="sweep states holding the run folders, searched in order")
+    p.add_argument("--csv", nargs="+", default=[str(ROOT / "results" / "ablation.csv")],
+                   help="results CSVs listing the runs (a run listed twice counts once)")
     p.add_argument("--data", default=str(ROOT / "data" / "processed"))
     p.add_argument("--split", default="val", choices=["val", "test"])
     p.add_argument("--k", type=int, default=16)
@@ -57,14 +83,19 @@ def main() -> None:
         "huygens_gap" + ("" if args.split == "val" else f"_{args.split}") + ".csv")
     torch.set_num_threads(max(1, torch.get_num_threads()))
 
-    with open(ROOT / "results" / "ablation.csv", newline="", encoding="utf-8") as f:
-        runs = [r for r in csv.DictReader(f)
-                if r["model"] not in BASELINES and float(r["fraction"]) == args.fraction]
+    listed: dict[str, dict] = {}
+    for path in args.csv:
+        with open(path, newline="", encoding="utf-8") as f:
+            listed.update({r["run_name"]: r for r in csv.DictReader(f)
+                           if r["model"] not in BASELINES
+                           and float(r["fraction"]) == args.fraction})
+    runs = list(listed.values())
+    states = [Path(s) for s in args.state]
     device = torch.device("cpu")
     loader, near, rows = None, None, []
     for r in runs:
-        name = "unet_d4" if r["augment_d4"] == "True" else r["model"]
-        ckpt = load_checkpoint(Path(args.state) / "runs" / r["run_name"])
+        name = run_label(r)
+        ckpt = load_checkpoint(run_dir(r["run_name"], states))
         cfg = ckpt["config"]
         cfg["data"]["dir"] = args.data
         cfg["train"]["num_workers"] = 0
@@ -86,7 +117,7 @@ def main() -> None:
                "auc_pr_near": masked_auc_pr(probs, pred["y"], pred["valid"] & near),
                "auc_pr_far": masked_auc_pr(probs, pred["y"], pred["valid"] & ~near)}
         rows.append(row)
-        print(f"  {name:13s} s{r['seed']}  all {row['auc_pr_all']:.4f}  near "
+        print(f"  {name:20s} s{r['seed']}  all {row['auc_pr_all']:.4f}  near "
               f"{row['auc_pr_near']:.4f}  far {row['auc_pr_far']:.4f}", flush=True)
 
     with open(args.out, "w", newline="", encoding="utf-8") as f:
@@ -95,9 +126,11 @@ def main() -> None:
         writer.writerows(rows)
 
     print(f"\nmean over the seeds ({args.split}, fraction {args.fraction}, K = {args.k})")
-    print(f"{'':14s}{'all':>8s}{'near':>8s}{'far':>8s}   near - U-Net (per seed)")
+    print(f"{'':22s}{'all':>8s}{'near':>8s}{'far':>8s}   near - U-Net (per seed)")
     ref = {r["seed"]: r for r in rows if r["model"] == "unet"}
-    for m in MODELS:
+    labels = [m for m in MODELS if any(r["model"] == m for r in rows)]
+    labels += [m for m in dict.fromkeys(r["model"] for r in rows) if m not in labels]
+    for m in labels:
         sel = [r for r in rows if r["model"] == m]
         if not sel:
             continue
@@ -105,10 +138,10 @@ def main() -> None:
                                                            "auc_pr_far")}
         diffs = [r["auc_pr_near"] - ref[r["seed"]]["auc_pr_near"] for r in sel
                  if r["seed"] in ref]
-        print(f"{m:14s}{mean['auc_pr_all']:8.4f}{mean['auc_pr_near']:8.4f}"
+        print(f"{m:22s}{mean['auc_pr_all']:8.4f}{mean['auc_pr_near']:8.4f}"
               f"{mean['auc_pr_far']:8.4f}   {np.mean(diffs):+.4f} "
               f"({' '.join(f'{d:+.3f}' for d in diffs)})")
-    print(f"-> {Path(args.out).resolve().relative_to(ROOT)}")
+    print(f"-> {args.out}")
 
 
 if __name__ == "__main__":
