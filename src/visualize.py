@@ -65,6 +65,7 @@ FIGURES = ROOT / "results" / "figures"
 
 # Sequential maps, one hue light -> dark: R (orange) and probability (blue).
 R_CMAP = LinearSegmentedColormap.from_list("R", ["#fff4ec", "#f59a6a", "#e0601f", "#9c3c0c"])
+S_CMAP = LinearSegmentedColormap.from_list("s", ["#f7f4fb", "#b9a6e0", "#6a4ce2", "#2f1d75"])
 PROB_CMAP = LinearSegmentedColormap.from_list("prob", ["#f5f9ff", "#84b9f3", "#257de0",
                                                        "#0e3d7e"])
 
@@ -188,6 +189,24 @@ def plot_R_map(
     return im
 
 
+def plot_spot_map(s_map: np.ndarray, prev: np.ndarray, y_raw: np.ndarray, ax,
+                  vmin: float = 1e-4):
+    """Spontaneous ignition probability ``s`` (H, W) of a Huygens model, log scale from
+    ``vmin`` to 1, with the outlines of the fire of day J and of day J+1. Returns the
+    image (for a colorbar)."""
+    from matplotlib.colors import LogNorm
+
+    h, w = s_map.shape
+    im = ax.imshow(np.clip(s_map, vmin, 1.0), cmap=S_CMAP, norm=LogNorm(vmin, 1.0),
+                   origin="upper", interpolation="nearest")
+    if (prev == 1).any():
+        ax.contour(prev == 1, levels=[0.5], colors=COLORS["text"], linewidths=0.9)
+    if (y_raw == 1).any():
+        ax.contour(y_raw == 1, levels=[0.5], colors=COLORS["fire_new"], linewidths=1.0)
+    _frame(ax, h, w)
+    return im
+
+
 def plot_probability(prob: np.ndarray, prev: np.ndarray, y_raw: np.ndarray, ax):
     """Predicted fire probability (H, W) on [0, 1], with the outline of the fire of day J
     (dark) and of day J+1 (orange); unknown target pixels (-1) are hatched in gray.
@@ -254,7 +273,12 @@ def series_style(keys: list[tuple]) -> dict[tuple, tuple[str, str, str]]:
         if options is None and (model, aug) in SERIES:
             styles[key] = SERIES[(model, aug)]
             continue
-        base = SERIES.get((model, aug), (f"{model}{' + D4' if aug else ''}",))[0]
+        if (model, aug) in SERIES:
+            base = SERIES[(model, aug)][0]
+        elif aug and (model, False) in SERIES:
+            base = f"{SERIES[(model, False)][0]} + D4 augmentation"
+        else:
+            base = f"{model}{' + D4' if aug else ''}"
         label = base + "".join(f", {k}={v}" for k, v in options or ())
         try:
             color, marker = next(extra)
@@ -503,7 +527,8 @@ def figure_fields(run_dir: str | Path, out: str | Path | None = None, split: str
                   n: int = 4, indices: list[int] | None = None, device: str = "cpu",
                   overrides: dict | None = None, kind: str = "hard") -> Path:
     """For a few samples of ``split``: the input (fire masks and wind), R(x) and w(x) for
-    a Huygens model, and the predicted probability of the best checkpoint of ``run_dir``.
+    a Huygens model (and s(x) with spontaneous ignition), and the predicted probability of
+    the best checkpoint of ``run_dir``.
     The samples are ``indices``, or else ``n`` samples of ``kind`` (see ``pick_samples``),
     named in the title. ``overrides`` (nested) change the stored config, e.g. the data
     folder of a run trained on another machine (``evaluate.run_overrides``)."""
@@ -536,13 +561,14 @@ def figure_fields(run_dir: str | Path, out: str | Path | None = None, split: str
         else:
             prob = torch.sigmoid(model(x)).float().cpu().numpy()[:, 0]
 
-    ncols = 3 if huygens else 2
+    spot = huygens and "s" in fields
+    ncols = 2 + huygens + spot
     fig, axes = plt.subplots(len(indices), ncols, figsize=(3.3 * ncols + 0.8,
                                                            3.2 * len(indices) + 0.9),
                              squeeze=False, layout="constrained")
     elev_idx = CHANNELS.index("elevation")
     r_max = float(np.percentile(fields["R"], 99.5)) if huygens else None
-    im_r = im_p = None
+    im_r = im_s = im_p = None
     for row, i in enumerate(indices):
         xi, yi = np.asarray(x_raw[i]), np.asarray(y_raw[i])
         n_new = int(((yi == 1) & (xi[PREV_FIRE_IDX] != 1)).sum())
@@ -553,15 +579,21 @@ def figure_fields(run_dir: str | Path, out: str | Path | None = None, split: str
         if huygens:
             im_r = plot_R_map(fields["R"][row, 0], fields["w"][row], xi[elev_idx],
                               axes[row, 1], vmax=r_max, prev=xi[PREV_FIRE_IDX])
+        if spot:
+            im_s = plot_spot_map(fields["s"][row, 0], xi[PREV_FIRE_IDX], yi, axes[row, 2])
         im_p = plot_probability(prob[row], xi[PREV_FIRE_IDX], yi, axes[row, -1])
     titles = ["input: fire and wind (u, v)"]
     if huygens:
         titles.append("learned R(x), w(x) (arrows), elevation")
+    if spot:
+        titles.append("learned spontaneous ignition s(x)")
     titles.append("predicted probability")
     for ax, title in zip(axes[0], titles, strict=True):
         ax.set_title(title, fontsize=9, color=COLORS["text"], loc="left")
     if huygens:
         fig.colorbar(im_r, ax=axes[:, 1], shrink=0.6, label="R (spread rate)")
+    if spot:
+        fig.colorbar(im_s, ax=axes[:, 2], shrink=0.6, label="s (log scale)")
     fig.colorbar(im_p, ax=axes[:, -1], shrink=0.6, label="P(fire on day J+1)")
     handles = legend_handles() + [
         Line2D([], [], color=COLORS["text"], linewidth=1, label="outline: fire on day J"),

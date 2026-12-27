@@ -179,6 +179,20 @@ def test_figure_fields(tmp_path, name):
     assert out.exists() and out.stat().st_size > 0
 
 
+def test_figure_fields_with_spot_ignition(tmp_path):
+    # A fourth column, s(x), for a Huygens model with spontaneous ignition.
+    cfg = build_config(ROOT / "configs" / "dummy.yaml", {
+        "data": {"fake_n": 8},
+        "train": {"epochs": 1, "batch_size": 4, "num_workers": 0, "device": "cpu"},
+        "out": {"dir": str(tmp_path / "runs"), "metrics_csv": str(tmp_path / "m.csv")},
+    })
+    row = run(merge(cfg, {"name": "unet_huygens",
+                          "model": {"name": "unet_huygens", "base_channels": 2, "depth": 2,
+                                    "K": 2, "spot_ignition": True}}))
+    out = figure_fields(tmp_path / "runs" / row["run_name"], tmp_path / "f.png", n=2)
+    assert out.exists() and out.stat().st_size > 0
+
+
 def test_figure_fields_with_moved_data(tmp_path, fake_ndws):
     # A run trained on another machine: --override data.dir points to the local data.
     machine_a = tmp_path / "machine_a"
