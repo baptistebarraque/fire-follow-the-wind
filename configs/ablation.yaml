@@ -1,4 +1,4 @@
-# Main ablation (SPEC §5.2): models x train fractions x seeds.
+# Main ablation: models x train fractions x seeds.
 # Every run: base.yaml <- one of `configs` <- one of `variants` <- one grid point <- --override.
 configs:
   - configs/unet.yaml

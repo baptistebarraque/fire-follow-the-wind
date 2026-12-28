@@ -1,6 +1,6 @@
 """Model registry: ``build_model(cfg)`` reads ``cfg["model"]["name"]``.
 
-Every model maps (B, 12, 64, 64) to a logit (B, 1, 64, 64) (INIT_REPO §2.3).
+Every model maps (B, 12, 64, 64) to a logit (B, 1, 64, 64).
 For ``equi``, ``base_channels`` counts regular fields (8 sub-channels each): about
 ``base_channels / sqrt(8)`` of the U-Net value for a similar parameter count.
 A key set to ``None`` (``null`` in YAML) takes the model's default value.

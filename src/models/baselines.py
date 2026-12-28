@@ -1,6 +1,6 @@
 """Models without architecture of interest: two baselines and the dummy CNN.
 
-* ``Persistence`` (SPEC §4.0): tomorrow's fire = today's fire (``PrevFireMask``). No
+* ``Persistence``: tomorrow's fire = today's fire (``PrevFireMask``). No
   trainable parameter: ``train.py`` only evaluates it, through the same code path as the
   other models.
 * ``PositionPrior``: the training frequency of fire on day J+1 at each pixel, whatever the
@@ -9,7 +9,7 @@
   alone scores far above the persistence; a model only learns from its inputs what it
   scores above this baseline. No trainable parameter either: ``train.py`` fits it in
   closed form on the train split (``fit``), then evaluates it.
-* ``DummyCNN`` (INIT_REPO §3.5): a 2-layer CNN for the dry run and the CI.
+* ``DummyCNN``: a 2-layer CNN for the dry run and the CI.
 """
 
 from __future__ import annotations

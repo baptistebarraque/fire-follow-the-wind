@@ -1,4 +1,4 @@
-"""Evaluation of trained runs on the test split, and D4 equivariance test (SPEC §5.2-5.3).
+"""Evaluation of trained runs on the test split, and D4 equivariance test.
 
 Test metrics
     For each run folder (``runs/<run_name>/`` written by ``train.py``), the best checkpoint

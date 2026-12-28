@@ -1,4 +1,4 @@
-"""D4-equivariant U-Net (contribution A, SPEC §4.1) and its heads, in pure PyTorch.
+"""D4-equivariant U-Net (contribution A) and its heads, in pure PyTorch.
 
 ``EquiBackbone`` mirrors ``UNetBackbone`` (``unet.py``) layer by layer, with every layer
 replaced by its equivariant version (``equi_layers.py``):
@@ -158,7 +158,7 @@ def _inverse_softplus(y: float) -> float:
 
 
 class PhysicsHead(nn.Module):
-    """Physical fields for the Huygens propagation module (SPEC §4.2).
+    """Physical fields for the Huygens propagation module.
 
     Input: backbone features (B, C, 8, H, W). Output dict:
 

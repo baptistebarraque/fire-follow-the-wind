@@ -1,4 +1,4 @@
-"""Masked training losses for next-day fire prediction (INIT_REPO §2.5, SPEC §5.4).
+"""Masked training losses for next-day fire prediction.
 
 Both losses take raw logits and are averaged over valid pixels only (``valid == False``
 where ``FireMask == -1``): an invalid pixel contributes neither to the loss nor to the

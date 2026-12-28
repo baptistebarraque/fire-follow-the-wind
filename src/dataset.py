@@ -1,4 +1,4 @@
-"""PyTorch datasets: processed NDWS data and a fake dataset (INIT_REPO §2.2, §3.4).
+"""PyTorch datasets: processed NDWS data and a fake dataset.
 
 Every sample is a dict:
 

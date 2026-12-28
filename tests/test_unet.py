@@ -51,8 +51,8 @@ def test_build_model_uses_logit_bias_init(name):
     assert torch.equal((head if name == "unet" else head.conv).bias, torch.zeros(1))
 
 
-def test_parameter_count_matches_spec():
-    """SPEC §4.0: about 1-2 M parameters, for the baseline and for the equivariant U-Net."""
+def test_parameter_count():
+    """About 1-2 M parameters, for the baseline and for the equivariant U-Net."""
     assert 1_000_000 <= _n_params(UNet()) <= 2_000_000
     assert 1_000_000 <= _n_params(EquiUNet()) <= 2_000_000
 

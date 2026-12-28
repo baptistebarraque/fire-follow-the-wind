@@ -182,7 +182,7 @@ def test_chain_with_skip_connection(g):
 
 @pytest.mark.parametrize("g", G)
 def test_float32_full_size(g):
-    """Realistic setting: float32 and 64x64 patches, tolerance 1e-4 (SPEC §5.2)."""
+    """Realistic setting: float32 and 64x64 patches, tolerance 1e-4."""
     net = nn.Sequential(LiftingConv(N_CHANNELS, 8), nn.ReLU(), GroupConv(8, 8), GroupPool())
     x = torch.randn(B, N_CHANNELS, 64, 64)
     assert _error(net, x, g, d4.apply_d4, d4.transform_spatial) < 1e-4
@@ -217,7 +217,7 @@ def test_equi_unet(g):
 
 @pytest.mark.parametrize("g", [d4.element_index(1, 0), d4.element_index(0, 1)])
 def test_equi_unet_default_config_float32(g):
-    """Default configuration, real patch size, float32 (SPEC §5.2 tolerance).
+    """Default configuration, real patch size, float32, tolerance 1e-4.
 
     Only the two generators (90° rotation, reflection) are tested to keep the test fast:
     equivariance for the generators implies it for the whole group.

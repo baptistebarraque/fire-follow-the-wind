@@ -1,4 +1,4 @@
-# Default values of every key (INIT_REPO §2.6). Other configs only override what changes:
+# Default values of every key. Other configs only override what changes:
 # train.py merges base.yaml <- --config <- ablation point <- --override, and refuses a key
 # that is not defined here (typo guard).
 
@@ -31,7 +31,7 @@ model:
   e_init: 0.75
 
 loss:
-  # Chosen loss for every model: BCE, pos_weight 3 (loss comparison of 21 Dec., SPEC §5.4).
+  # Chosen loss for every model: BCE, pos_weight 3 (see docs/training_choices.md).
   name: bce           # bce | focal; only the parameters of the selected loss are used
   pos_weight: 3.0     # bce
   gamma: 2.0          # focal

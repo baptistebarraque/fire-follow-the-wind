@@ -1,4 +1,4 @@
-"""Wind and orientation sanity check (SPEC §3.2) on the processed data.
+"""Wind and orientation sanity check on the processed data.
 
 Outputs, from the files written by ``src/prepare_data.py``:
 
@@ -124,7 +124,7 @@ def plot_scores(scores: dict[str, np.ndarray], summary: dict, out: Path) -> None
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="Wind and orientation sanity check (SPEC §3.2)")
+    p = argparse.ArgumentParser(description="Wind and orientation sanity check")
     p.add_argument("--data-dir", type=Path, default=ROOT / "data" / "processed")
     p.add_argument("--split", default="train")
     p.add_argument("--out-dir", type=Path, default=ROOT / "results" / "figures")
