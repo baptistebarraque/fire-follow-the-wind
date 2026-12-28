@@ -1,4 +1,4 @@
-# Ablation of the propagation range K (SPEC §5.2, module B): unet_huygens at 100 % of the
+# Ablation of the propagation range K (Huygens module, B): unet_huygens at 100 % of the
 # data, K = 8, 16, 32 steps (= max spread in pixels per day) x 3 seeds.
 # Share of the fire pixels of day J+1 within K pixels (Chebyshev) of the day-J fire, i.e.
 # reachable by the propagation: K = 8: 85 % (train) / 73 % (val); K = 16: 93 % / 89 %;

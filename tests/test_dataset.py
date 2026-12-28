@@ -1,4 +1,4 @@
-"""Tests for src/dataset.py: sample contract (INIT_REPO §2.2), normalization, -1 handling,
+"""Tests for src/dataset.py: sample contract, normalization, -1 handling,
 deterministic subsampling and D4 augmentation (which must rotate the wind too)."""
 
 import pickle

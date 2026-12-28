@@ -1,4 +1,4 @@
-# Choice of the loss, once, on the reference U-Net (SPEC §5.4: then the same loss for all
+# Choice of the loss, once, on the reference U-Net (then the same loss for all
 # models). Reduced data (25%), same epochs as base.yaml (30): compare the validation
 # AUC-PR, never the loss values.
 configs:

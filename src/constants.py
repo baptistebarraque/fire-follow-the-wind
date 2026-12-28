@@ -1,11 +1,11 @@
-"""Shared contract on input channels (INIT_REPO §2.1).
+"""Shared contract on input channels.
 
 After wind conversion, a sample has 12 channels in the fixed order ``CHANNELS``:
 ``th`` (direction) and ``vs`` (speed) are replaced by the components ``u`` (towards east)
-and ``v`` (towards north), see ``SPEC.md`` §3.2.
+and ``v`` (towards north), see ``src/wind.py``.
 
 Warning: the TFRecord key names (``RAW_KEYS``) must be checked against the file
-downloaded from Kaggle (SPEC §3.1).
+downloaded from Kaggle.
 """
 
 CHANNELS = [

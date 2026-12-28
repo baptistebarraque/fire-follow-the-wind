@@ -1,4 +1,4 @@
-"""Wind conversion: GRIDMET direction and speed -> vector (u, v) (SPEC §3.2).
+"""Wind conversion: GRIDMET direction and speed -> vector (u, v).
 
 GRIDMET gives ``th``, the direction the wind blows **from**, in degrees clockwise from
 north (meteorological convention), and ``vs``, the speed in m/s. The model needs the

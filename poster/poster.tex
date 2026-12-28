@@ -3,69 +3,84 @@
 \documentclass[final]{beamer}
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
-\usepackage[size=custom,width=59.4,height=84.1,scale=0.95]{beamerposter}
+\usepackage[size=custom,width=59.4,height=84.1,scale=0.915]{beamerposter}
 \usepackage{tgheros}
 \usepackage{booktabs}
 \usepackage{amsmath,amssymb}
 \usepackage{tikz}
 \usepackage{qrcode}
-\usetikzlibrary{arrows.meta,positioning}
+\usetikzlibrary{arrows.meta,calc,positioning}
 \usefonttheme[onlymath]{serif}
 
 % ---- Style ---------------------------------------------------------------------------
-\definecolor{ink}{HTML}{191919}
-\definecolor{navy}{HTML}{16324F}
-\definecolor{muted}{HTML}{555555}
-\definecolor{pale}{HTML}{EEF2F6}
+\definecolor{ink}{HTML}{1C1A1A}
+\definecolor{red}{HTML}{8C1620}       % title band, section bars (RED in poster_figures.py)
+\definecolor{blush}{HTML}{F8E9E7}
+\definecolor{muted}{HTML}{5A5452}
+\definecolor{equi}{HTML}{F0A33C}      % equivariant U-Net, as in the figures
+\definecolor{equitext}{HTML}{B8690A}  % the same, darker, readable as text
+\definecolor{huyblue}{HTML}{1F5FA8}   % Huygens, as in the figures
 \setbeamercolor{normal text}{fg=ink}
-\setbeamercolor{block title}{fg=navy}
-\setbeamercolor{itemize item}{fg=navy}
+\setbeamercolor{block title}{fg=white,bg=red}
+\setbeamercolor{itemize item}{fg=red}
 \setbeamertemplate{navigation symbols}{}
-\setbeamertemplate{itemize item}{\raisebox{0.25ex}{\rule{0.45ex}{0.45ex}}}
+\setbeamertemplate{itemize item}{\textbullet}
 \setlength{\leftmargini}{0.9em}
 \setlength{\parskip}{0.35em}
 \setbeamertemplate{block begin}{%
-  \vskip 5.5mm
-  {\color{navy}\large\bfseries\strut\insertblocktitle\par}%
-  \vskip 0.3mm{\color{navy}\hrule height 0.6mm}\vskip 3mm}
+  \vskip 5mm
+  \begin{beamercolorbox}[wd=\linewidth,leftskip=3mm,sep=0mm,ht=9.2mm,dp=3.4mm]{block title}%
+  \large\bfseries\raisebox{-0.5mm}{\insertblocktitle}\end{beamercolorbox}%
+  \vskip 2.5mm\setlength{\parskip}{1.2mm}}
 \setbeamertemplate{block end}{}
 \newcommand{\figcaption}[1]{{\small\color{muted}#1\par}}
 \newcommand{\sd}[1]{{\footnotesize\color{muted}\,$\pm$\,#1}}
 \newcommand{\Dfour}{D\textsubscript{4}}
+\newcommand{\A}{{\color{equitext}\textbf{A}}}
+\newcommand{\B}{{\color{huyblue}\textbf{B}}}
 \newlength{\colw}\setlength{\colw}{262mm}
 \newlength{\fullw}\setlength{\fullw}{546mm}
 
 \begin{document}
 \begin{frame}[t]
+% ---- Title band ----------------------------------------------------------------------
+\begin{tikzpicture}[remember picture, overlay]
+\fill[red] (current page.north west) rectangle ([xshift=-113mm, yshift=-95mm]current page.north east);
+% logocs.pdf: logocs.svg printed to PDF (LaTeX does not read SVG); kept on white, not recolored
+\node[inner sep=0] at ([xshift=-62mm, yshift=-49mm]current page.north east)
+  {\includegraphics[width=76mm]{figures/logocs.pdf}};
+\fill[red] (current page.south west) rectangle ([yshift=5mm]current page.south east);
+\node[anchor=north east, inner sep=0] at ([xshift=-123mm, yshift=-9.5mm]current page.north east)
+  {\includegraphics[width=76mm]{figures/header.pdf}};
+\node[anchor=north west, inner sep=0, text=white, text width=370mm, align=left]
+  at ([xshift=24mm, yshift=-11mm]current page.north west)
+  {{\bfseries\fontsize{75}{88}\selectfont\spaceskip=0.28em Does Fire Follow the Wind?\par}
+   \vspace{1.5mm}
+   {\fontsize{33}{41}\selectfont Equivariant Networks with Differentiable Huygens\\
+    Propagation for Wildfire Spread Prediction\par}
+   \vspace{4mm}
+   {\large Baptiste Barraqu\'e and Julien Bertaina\par}
+   {\normalsize Deep Learning (3A MDS), CentraleSup\'elec, Universit\'e Paris-Saclay\par}};
+\node[anchor=south east, inner sep=0, text=blush, text width=74mm, align=right, font=\footnotesize]
+  at ([xshift=-205mm, yshift=-86mm]current page.north east)
+  {A test fire that follows the wind: day \emph{t} in white, day \emph{t}+1 in orange. Only half of the samples do (section 7).};
+\end{tikzpicture}
 \centering
 \begin{minipage}[t]{\fullw}\raggedright
-\vspace{6mm}
+\vspace{87mm}
 
-% ---- Header --------------------------------------------------------------------------
-{\color{navy}\bfseries\fontsize{66}{76}\selectfont Fire Follows the Wind\par}
-\vspace{2mm}
-{\color{navy}\fontsize{35}{43}\selectfont Equivariant Networks with Differentiable Huygens
-Propagation for Wildfire Spread Prediction\par}
-\vspace{4mm}
-{\large Baptiste Barraqu\'e, Julien Bertaina\hfill
-\color{muted}Deep Learning (3A MDS), CentraleSup\'elec, Universit\'e Paris-Saclay\par}
-\vspace{4mm}
-\colorbox{pale}{\begin{minipage}{\dimexpr\fullw-2\fboxsep}\vspace{3mm}\centering
-{\large\textbf{What does physical prior knowledge buy for next-day wildfire prediction, and where does
-it fail?}\par}\vspace{1mm}
-No model clearly beats a plain U-Net. Symmetry works best as data augmentation;
-physical propagation matches the U-Net within its reach.
-\vspace{3mm}\end{minipage}}
+We add two pieces of physics to a U-Net that predicts tomorrow's wildfire from today's: symmetry under
+rotations, and propagation from pixel to pixel. With 5\,\% of the training data, symmetry raises the test
+AUC-PR from 0.28 to 0.32. With all the data, no model clearly beats the plain U-Net.\par
+\vspace{-4mm}
 
 % ---- Two columns ---------------------------------------------------------------------
 \begin{minipage}[t]{\colw}\vspace{0pt}\raggedright
 
-\begin{block}{1. The original paper: Huot et al., 2022 [1]}
-\textbf{Task and dataset.} \emph{Next Day Wildfire Spread} (NDWS): 18\,545 US fires,
-2012--2020, as 64\,\texttimes\,64\,km patches at 1\,km. From the fire mask of day
-\emph{t}, terrain, weather and vegetation, predict the fire mask of day \emph{t}+1.
-
-\textbf{Model.} A convolutional autoencoder, and three baselines:
+\begin{block}{1. Starting point: Next Day Wildfire Spread [1]}
+Huot et al.\ (2022) gather 18\,545 samples of US fires from 2012 to 2020, as patches of 64\,\texttimes\,64\,km at 1\,km.
+The task is to predict the fire mask of day \emph{t}+1 from the mask of day \emph{t}, terrain, weather and
+vegetation. Their convolutional autoencoder beats three baselines:
 
 \vspace{1mm}
 \begin{center}\small
@@ -79,20 +94,20 @@ AUC-PR (\%) & \textbf{28.4} & 22.5 & 19.8 & 11.5 \\
 \end{center}
 \vspace{1mm}
 
-\textbf{What it leaves open.} Wind direction is an ordinary input channel, and removing it changes
-almost nothing (28.3). The network must also learn from scratch how a fire spreads.
+Wind direction is just another input channel: removing it barely changes the score (28.3). Fire spread
+is not modelled.
 \end{block}
 
-\begin{block}{2. Our work: two physical priors in the architecture}
+\begin{block}{2. Two physical priors in the architecture}
 \centering
 \begin{tikzpicture}[
-  box/.style={draw=navy, line width=0.7mm, rounded corners=1.5mm, align=center,
+  box/.style={draw=ink, line width=0.5mm, align=center,
               inner sep=3mm, minimum height=24mm, font=\small},
-  arr/.style={-{Latex[length=5mm]}, line width=0.9mm, navy}]
+  arr/.style={-{Latex[length=5mm]}, line width=0.7mm, ink}]
 \node[box] (in) {12 inputs\\{\footnotesize wind $(u,v)$, fire $m_0$,}\\{\footnotesize terrain, weather\dots}};
-\node[box, fill=pale, right=13mm of in] (enc) {Encoder--decoder\\{\footnotesize U-Net, or}\\{\footnotesize \textbf{A}: \Dfour-equivariant}};
-\node[box, right=13mm of enc, yshift=15mm] (head) {1\,\texttimes\,1 conv.};
-\node[box, fill=pale, right=13mm of enc, yshift=-15mm] (huy) {\textbf{B}: Huygens\\{\footnotesize $R, \mathbf{w}, e$ $\rightarrow$ 16 steps}};
+\node[box, fill=equi!18, draw=equi, right=13mm of in] (enc) {Encoder--decoder\\{\footnotesize U-Net, or}\\{\footnotesize \A: \Dfour-equivariant}};
+\node[box, right=13mm of enc, yshift=13mm] (head) {1\,\texttimes\,1 conv.};
+\node[box, fill=huyblue!10, draw=huyblue, right=13mm of enc, yshift=-13mm] (huy) {\B: Huygens\\{\footnotesize $R, \mathbf{w}, e$ $\rightarrow$ 16 steps}};
 \node[box, right=80mm of enc] (out) {$P(\text{fire})$\\day $t{+}1$};
 \draw[arr] (in) -- (enc);
 \draw[arr] (enc.east) -- (head.west);
@@ -103,117 +118,126 @@ almost nothing (28.3). The network must also learn from scratch how a fire sprea
 \end{tikzpicture}
 
 \raggedright
-\textbf{A. Equivariance to \Dfour} (90\textdegree{} rotations and reflections): turning the map turns
-the prediction, $f(g\cdot x)=g\cdot f(x)$. Group convolutions [2], implemented from scratch.
-All 12 input maps turn together; wind, a \emph{vector}, also has its components rotated.
+\A{} is a U-Net equivariant to \Dfour, the 90\textdegree{} rotations and reflections: turning the map
+turns the prediction, $f(g\cdot x)=g\cdot f(x)$. We wrote the group convolutions [2] from scratch. All 12
+input maps turn, and so do the wind vectors. Huot et al.\ already use random flips and
+rotations; we compare them (\Dfour{} augmentation) with built-in equivariance.
 
-\textbf{B. Differentiable Huygens propagation.} The network predicts physical fields: spread rate
-$R$, push direction $\mathbf{w}$, extinction $e$. A parameter-free layer
-spreads the fire in 16 steps, to 8 neighbours:
+\vspace{1mm}
+\includegraphics[width=\linewidth]{figures/d4_views.pdf}
+\figcaption{The 8 views of one fire (centre of the patch). Black: day \emph{t}; red: new fire; arrows: wind.}
+
+\B{} predicts physical fields, not the mask: spread rate $R$, push direction $\mathbf{w}$, extinction $e$. A
+parameter-free layer spreads the fire by our discrete version of Huygens' principle [3], in 16 steps, to the
+8 neighbours $d$:
 
 \vspace{1mm}
 {\centering\small$\displaystyle m_{k+1}(x) = 1-\big(1-m_k(x)\big)\prod_{d}\big(1-m_k(x{+}d)\,p_d(x)\big),
-\quad p_d = 1-e^{-R\,\exp\langle \mathbf{w},-\hat d\rangle}$\par}
+\quad p_d = 1-\exp\!\big({-R}\,\exp\langle \mathbf{w},-\hat d\rangle\big)$\par}
 \vspace{1mm}
 
-\textbf{Sanity checks.} A is equivariant up to rounding (mean gap 10\textsuperscript{\textminus8}; U-Net:
-10\textsuperscript{\textminus2}). On synthetic fires with known fields, B recovers them (correlation 0.94 for $R$,
-0.99 for $\mathbf{w}$, 0.85 for $e$).
+Extinction applies once, after the last step: $P(\text{fire}) = m_{16}\,(1-e)$.
 \end{block}
 
-\begin{block}{3. Protocol and test results}
-Five models of 1.5\,M parameters \texttimes{} 10, 25, 100\,\% of the training data \texttimes{} 3 seeds.
-Same loss; epoch and threshold chosen on validation.
+\begin{block}{3. Protocol and test scores}
+Six models of about 1.5\,M parameters, 3 seeds each, trained on 10, 25 and 100\,\% of the data; the first three
+also on 5\,\% (749 patches). Epoch and threshold are chosen on validation.\\
+The 63 runs took 16 hours on one NVIDIA T4 GPU.
 
 \vspace{1mm}
 \begin{center}\small
-\begin{tabular}{lccc}
+\setlength{\tabcolsep}{2.6mm}
+\begin{tabular}{lcccc}
 \toprule
-Test split, 100\,\% of the data & AUC-PR & AUC-PR, new fire & F1 \\
+ & AUC-PR & AUC-PR & new fire & F1 \\[-0.4ex]
+ & {\footnotesize 5\,\% of the data} & {\footnotesize 100\,\%} & {\footnotesize AUC-PR, 100\,\%} & {\footnotesize 100\,\%} \\
 \midrule
-Persistence (fire of day \emph{t})    & 0.107 & 0.009 & 0.309 \\
-Position only (fire frequency per pixel) & 0.171 & 0.155 & 0.247 \\
+U-Net                            & 0.281\sd{0.004} & 0.345\sd{0.013} & 0.264 & 0.402 \\
+U-Net + \Dfour{} augmentation    & \textbf{0.318}\sd{0.007} & \textbf{0.358}\sd{0.009} & \textbf{0.269} & \textbf{0.404} \\
+Equivariant U-Net (\A)           & 0.316\sd{0.009} & 0.346\sd{0.004} & 0.262 & 0.402 \\
+U-Net + Huygens (\B)             & & 0.334\sd{0.003} & 0.246 & 0.396 \\
+\A{} + \B                        & & 0.341\sd{0.008} & 0.247 & 0.397 \\
+\B{} + spontaneous ignition      & & 0.348\sd{0.006} & 0.260 & 0.398 \\
 \midrule
-U-Net                            & 0.345\sd{0.013} & 0.264 & 0.402 \\
-U-Net + \Dfour{} augmentation       & \textbf{0.358}\sd{0.009} & \textbf{0.269} & \textbf{0.404} \\
-Equivariant U-Net (A)            & 0.346\sd{0.004} & 0.262 & 0.402 \\
-U-Net + Huygens (B)              & 0.334\sd{0.003} & 0.246 & 0.396 \\
-A + B                            & 0.341\sd{0.008} & 0.247 & 0.397 \\
-B + spontaneous ignition         & 0.348\sd{0.006} & 0.260 & 0.398 \\
+Fire frequency of each pixel     & & 0.171 & 0.155 & 0.247 \\
+Persistence (fire of day \emph{t}) & & 0.107 & 0.009 & 0.309 \\
 \bottomrule
 \end{tabular}
 \end{center}
-\figcaption{Mean $\pm$ standard deviation over 3 seeds. Not comparable with the 28.4\,\% of [1], measured
-on random 32\,\texttimes\,32 crops: we keep the full patches, where fires are centred and position alone is
-informative.}
+\figcaption{Mean $\pm$ standard deviation, 3 seeds. Not comparable with [1], measured on random crops: on our full
+patches, fires are centred and position is informative.}
 \end{block}
 \end{minipage}\hfill
 \begin{minipage}[t]{\colw}\vspace{0pt}\raggedright
 
-\begin{block}{4. No clear advantage of the priors with less data}
+\begin{block}{4. Symmetry helps most when data is scarce}
 \includegraphics[width=\linewidth]{figures/data_curves.pdf}
+\figcaption{Mean over 3 seeds; bars: lowest and highest seed.}
+With 5\,\% of the data, both uses of symmetry beat the U-Net for every seed: +0.037 with augmentation, +0.035
+with equivariance. The augmented U-Net nearly matches a plain one trained on twice the data.
 \end{block}
 
-\begin{block}{5. Symmetry: augmentation regularizes best}
+\begin{block}{5. Augmentation overfits less than equivariance}
 \includegraphics[width=\linewidth]{figures/overfitting.pdf}
-\figcaption{Sections 4 and 5: mean over 3 seeds; bars and bands: min--max.}
-\begin{itemize}
-\item \textbf{Less overfitting.} From its best epoch to the last five, the U-Net loses 0.089
-  of AUC-PR, the equivariant U-Net 0.064, the augmented U-Net only \textbf{0.016}.
-\item \textbf{It matches or beats exact equivariance}: ahead in 8 of 9 paired runs on validation
-  (+0.007) and 6 of 9 on test (+0.003, within noise).
-\item \textbf{Likely reason.} To an equivariant network, a rotated fire is nothing new: it still
-  memorizes the training set. Augmentation gives the U-Net up to 8 views of each fire.
-\item \textbf{NDWS itself is not \Dfour-symmetric}: burning pixels touch 27--29\,\% more often
-  east--west than north--south, a cue that symmetry gives up.
-\end{itemize}
+By the end of training on 100\,\%, the U-Net has lost 0.089 from its best AUC-PR, the equivariant network
+0.064, the augmented U-Net only 0.016. On test, both uses of symmetry score the same on average, within
+noise.
 \end{block}
 
-\begin{block}{6. Huygens: as good as the U-Net, within reach}
+\begin{block}{6. B matches the U-Net, but only within its reach}
 \includegraphics[width=\linewidth]{figures/reach.pdf}
-\figcaption{100\,\% of the data; dots: seeds.}
-\begin{itemize}
-\item In 16 steps the fire moves at most 16\,px. B matches the U-Net there; all its deficit comes
-  from the 10\,\% of fire pixels farther away.
-\item Adding a learned spontaneous ignition $s(x)$ closes the gap.
-\end{itemize}
+\figcaption{Trained on 100\,\% of the data. Dots: seeds.}
+In 16 steps the fire moves by 16 pixels at most. There, \B{} matches the U-Net; its whole deficit comes from
+the 10\,\% of fire pixels farther away. A learned probability $s(x)$ that any pixel ignites on its own
+closes the gap.
 \end{block}
 \end{minipage}
 
 % ---- Full-width band -----------------------------------------------------------------
-\begin{block}{7. But the network then relies less on the physics}
+\begin{block}{7. What the Huygens models learn}
+\vspace{-7mm}
+\begin{minipage}[t]{352mm}\vspace{0pt}
 \includegraphics[width=\linewidth]{figures/fields.pdf}
-\figcaption{One test fire. Grey: fire on day \emph{t}; orange: new fire on day \emph{t}+1; black arrows:
-learned $\mathbf{w}$; thin lines: elevation.}
-With spontaneous ignition, the spread rate on the fire front falls from 0.65 to 0.06 (test, 3 seeds): part of
-the spread moves into $s$, which has no physical constraint. Propagation alone still ranks pixels better (AUC-PR
-0.302) than $s$ alone (0.211). The learned $\mathbf{w}$ does not follow the wind: its alignment, relative to shuffled
-winds, changes sign across runs (\textminus0.15 to +0.19). As B recovers $\mathbf{w}$ on synthetic fires, we suspect
-the data: one daily wind at 4\,km.
+\figcaption{One test fire. Black: day \emph{t}; red: new fire on day \emph{t}+1; black arrows: learned
+$\mathbf{w}$; thin lines: elevation.}
+\end{minipage}\hfill
+\begin{minipage}[t]{184mm}\vspace{0pt}\raggedright\setlength{\parskip}{1.2mm}
+Spontaneous ignition $s$ comes last, after extinction:
+
+{\centering\small$P(\text{fire}) = 1-\big(1-m_{16}\,(1-e)\big)(1-s)$\par}
+
+Without $s$, \B{} needs a large $R$ to reach far pixels: the fire covers almost everything within 16\,px, and $e$ draws
+the map. With $s$, $R$ on the fire front falls from 0.65 to 0.06, and the spread fades with distance.
+
+The learned $\mathbf{w}$ does not follow the wind: its alignment changes sign from run to run (\textminus0.15 to
++0.19). The data give it little to learn from: only 50\,\% of the test samples spread downwind, no more than by
+chance.
+\end{minipage}
 \end{block}
 
 % ---- Bottom --------------------------------------------------------------------------
 \begin{minipage}[t]{\colw}\vspace{0pt}\raggedright
 \begin{block}{Conclusion}
-\begin{itemize}
-\item A symmetry can help more as augmentation than as a hard constraint.
-\item Splitting the score by reach shows what physics can explain.
-\item A better score can mean less physics: check the learned fields.
-\end{itemize}
+Symmetry is worth using when data is scarce, and augmentation is enough: it scores as well as an equivariant
+network and overfits less. \B{} matches a U-Net up to 16 pixels from the fire, but mostly through extinction, not propagation.
+Spontaneous ignition recovers the score with a more plausible spread, but good scores do not prove physical
+fields.
 \end{block}
 \end{minipage}\hfill
 \begin{minipage}[t]{\colw}\vspace{0pt}\raggedright
 \begin{block}{Limitations and references}
-\begin{minipage}[t]{0.80\linewidth}\vspace{0pt}\small
-Only 3 seeds. Validation and test disagree: at 100\,\% of the data, augmentation changes the U-Net by
-+0.012 on test but \textminus0.008 on validation.
+\vspace{-4mm}
+\begin{minipage}[t]{0.85\linewidth}\vspace{0pt}\raggedright\small
+Only 3 seeds, no Huygens run at 5\,\%. Augmentation gains less on validation than on test: +0.021 vs +0.037 at 5\,\%, \textminus0.008 vs +0.012 at 100\,\%.
+On validation at 100\,\%, equivariance scores 0.015 below the U-Net.
 
 \footnotesize
 [1] Huot et al., \emph{Next Day Wildfire Spread}, IEEE TGRS, 2022.\\{}
-[2] Cohen \& Welling, \emph{Group Equivariant Convolutional Networks}, ICML, 2016.
+[2] Cohen \& Welling, \emph{Group Equivariant Convolutional Networks}, ICML, 2016.\\{}
+[3] Finney, \emph{FARSITE: Fire Area Simulator}, USDA Forest Service, RMRS-RP-4, 1998.
 \end{minipage}\hfill
-\begin{minipage}[t]{0.17\linewidth}\vspace{0pt}\centering
-\qrcode[height=32mm]{https://github.com/baptistebarraque/fire-follow-the-wind}\\[1mm]
+\begin{minipage}[t]{0.14\linewidth}\vspace{0pt}\centering
+\qrcode[height=30mm]{https://github.com/baptistebarraque/fire-follow-the-wind}\\[1mm]
 {\footnotesize Code}
 \end{minipage}
 \end{block}

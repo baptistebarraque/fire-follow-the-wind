@@ -1,13 +1,13 @@
-"""Figures of the project (SPEC §9), saved at 300 DPI in ``results/figures/``.
+"""Figures of the project, saved at 300 DPI in ``results/figures/``.
 
-* ``plot_wind_arrows``: wind arrows over the fire masks (SPEC §3.2 sanity check).
+* ``plot_wind_arrows``: wind arrows over the fire masks (sanity check).
 * ``plot_R_map``: spread rate R(x) learned by a Huygens model, with its push direction
   w(x) as arrows and the elevation as contours.
 * ``plot_probability``: predicted fire probability, with the outlines of the fire of day J
   and of day J+1.
 * ``plot_data_curves`` / ``plot_gain_curves``: metric against the fraction of training
   data, one line per model (mean and min-max over seeds), and the gain over the U-Net at
-  the same seed (SPEC §5.2 hypothesis: the gap grows when data is scarce).
+  the same seed (hypothesis: the gap grows when data is scarce).
 
 Image convention (shared with ``src/d4.py`` and ``src/wind.py``): row 0 is north, columns
 increase eastwards, so a vector (u, v) (wind, or learned w) is drawn as the pixel

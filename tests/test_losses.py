@@ -1,4 +1,4 @@
-"""Tests of the masked losses (INIT_REPO §5)."""
+"""Tests of the masked losses."""
 
 from __future__ import annotations
 

@@ -5,10 +5,10 @@ Usage (from the repository root)::
     python src/prepare_data.py --raw data/raw --out data/processed
     python src/prepare_data.py --raw data/raw --out data/processed --max-per-split 50  # quick try
 
-Output, in ``--out`` (format of INIT_REPO §2.2, stored as memory-mappable ``.npy``):
+Output, in ``--out`` (memory-mappable ``.npy``):
 
 * ``{split}_x.npy``: float32 (N, 12, 64, 64), ``CHANNELS`` order, **not normalized**. The
-  wind is already converted to (u, v) in m/s (SPEC §3.2), the -1 of ``PrevFireMask`` are
+  wind is already converted to (u, v) in m/s, the -1 of ``PrevFireMask`` are
   kept. Two defects of the raw data are repaired, with the mean of the valid pixels of the
   patch: GRIDMET no-data pixels (``fill_gridmet_gaps``) and invalid wind directions
   (``src.wind.clean_patch_wind``).

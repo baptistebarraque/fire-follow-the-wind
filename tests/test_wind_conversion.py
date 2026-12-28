@@ -1,4 +1,4 @@
-"""Tests for the wind conversion (src/wind.py, SPEC §3.2).
+"""Tests for the wind conversion (src/wind.py).
 
 A sign error here silently breaks the D4 augmentation, the equivariant model and the
 Huygens anisotropy: these tests pin the meteorological convention.

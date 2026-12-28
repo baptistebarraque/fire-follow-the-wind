@@ -1,4 +1,4 @@
-"""Training and validation of every model (INIT_REPO §3.7, SPEC §5).
+"""Training and validation of every model.
 
 One loop for all architectures: every model maps ``x`` (B, 12, 64, 64) to a logit
 (B, 1, 64, 64), and differs from the others only through its config (``model.*``,
@@ -82,7 +82,7 @@ from src.models import build_model  # noqa: E402
 
 BASE_CONFIG = ROOT / "configs" / "base.yaml"
 
-# Columns of out.metrics_csv: INIT_REPO §2.6, plus augment_d4 (U-Net vs U-Net + D4),
+# Columns of out.metrics_csv, with augment_d4 (U-Net vs U-Net + D4),
 # spot_ignition (Huygens option), best_epoch, ece, auc_pr_ignition (AUC-PR on the pixels
 # not burning on day J), brier, and mean_prob against fire_rate (calibration in the large).
 CSV_COLUMNS = [
