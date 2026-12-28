@@ -190,6 +190,7 @@ noise.
 In 16 steps the fire moves by 16 pixels at most. There, \B{} matches the U-Net; its whole deficit comes from
 the 10\,\% of fire pixels farther away. A learned probability $s(x)$ that any pixel ignites on its own
 closes the gap.
+Within 16\,px, replacing the propagation by a plain mask only lowers \B{} from 0.368 to 0.364.
 \end{block}
 \end{minipage}
 
@@ -230,6 +231,7 @@ fields.
 \begin{minipage}[t]{0.85\linewidth}\vspace{0pt}\raggedright\small
 Only 3 seeds, no Huygens run at 5\,\%. Augmentation gains less on validation than on test: +0.021 vs +0.037 at 5\,\%, \textminus0.008 vs +0.012 at 100\,\%.
 On validation at 100\,\%, equivariance scores 0.015 below the U-Net.
+\B{} trails the U-Net more with less data: \textminus0.011 at 100\,\%, \textminus0.030 at 10\,\%.
 
 \footnotesize
 [1] Huot et al., \emph{Next Day Wildfire Spread}, IEEE TGRS, 2022.\\{}
